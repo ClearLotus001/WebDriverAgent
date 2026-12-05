@@ -112,6 +112,15 @@ NS_ASSUME_NONNULL_BEGIN
  */
 - (void)writeData:(NSData *)data toClient:(nw_connection_t)client completion:(nullable void (^)(BOOL didSucceed))completion;
 
+/**
+ Writes pre-built dispatch_data_t directly to the connected client without copying.
+
+ @param dispatchData The dispatch data buffer to send
+ @param client The destination client
+ @param completion Called once the send attempt finishes
+ */
+- (void)writeDispatchData:(dispatch_data_t)dispatchData toClient:(nw_connection_t)client completion:(nullable void (^)(BOOL didSucceed))completion;
+
 @end
 
 NS_ASSUME_NONNULL_END

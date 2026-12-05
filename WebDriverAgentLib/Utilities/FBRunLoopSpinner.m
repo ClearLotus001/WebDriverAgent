@@ -24,12 +24,20 @@ static const NSTimeInterval FBWaitInterval = 0.1;
 
 + (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block
 {
-  __block volatile atomic_bool didFinish = false;
-  block(^{
-    atomic_fetch_or(&didFinish, true);
-  });
-  while (!atomic_fetch_and(&didFinish, false)) {
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:FBWaitInterval]];
+  __block atomic_bool didFinish = ATOMIC_VAR_INIT(false);
+  CFRunLoopRef runLoop = CFRunLoopGetCurrent();
+  CFRetain(runLoop);
+  @try {
+    block(^{
+      atomic_store(&didFinish, true);
+      CFRunLoopStop(runLoop);
+      CFRunLoopWakeUp(runLoop);
+    });
+    while (!atomic_load(&didFinish)) {
+      CFRunLoopRunInMode(kCFRunLoopDefaultMode, FBWaitInterval, true);
+    }
+  } @finally {
+    CFRelease(runLoop);
   }
 }
 

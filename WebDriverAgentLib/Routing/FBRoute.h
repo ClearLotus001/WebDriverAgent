@@ -30,6 +30,9 @@ typedef __nonnull id<FBResponsePayload> (^FBRouteSyncHandler)(FBRouteRequest *re
 /*! Whether this route bypasses the shared route queue - see -standalone */
 @property (nonatomic, assign, readonly) BOOL isStandalone;
 
+/*! Optional dedicated queue on which this route runs without coalescing waiters */
+@property (nonatomic, strong, readonly, nullable) dispatch_queue_t dispatchQueue;
+
 /**
  Convenience constructor for GET route with given pathPattern
  */
@@ -75,6 +78,11 @@ typedef __nonnull id<FBResponsePayload> (^FBRouteSyncHandler)(FBRouteRequest *re
  -handleMethod:withPath:standalone:block: for what that changes about how/when the handler runs.
  */
 - (instancetype)standalone;
+
+/**
+ Chain-able constructor for a route that dispatches on the specified GCD queue without coalescing
+ */
+- (instancetype)onQueue:(dispatch_queue_t)queue;
 
 /**
  Dispatches response for request

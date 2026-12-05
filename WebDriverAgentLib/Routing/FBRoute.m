@@ -19,6 +19,7 @@
 @interface FBRoute ()
 @property (nonatomic, assign, readwrite) BOOL requiresSession;
 @property (nonatomic, assign, readwrite) BOOL isStandalone;
+@property (nonatomic, strong, readwrite, nullable) dispatch_queue_t dispatchQueue;
 @property (nonatomic, copy, readwrite) NSString *verb;
 @property (nonatomic, copy, readwrite) NSString *path;
 
@@ -133,11 +134,18 @@ static NSString *const FBRouteSessionPrefix = @"/session/:sessionID";
   return self;
 }
 
+- (instancetype)onQueue:(dispatch_queue_t)queue
+{
+  self.dispatchQueue = queue;
+  return self;
+}
+
 - (instancetype)respondWithBlock:(FBRouteSyncHandler)handler
 {
   FBRoute_Sync *route = [FBRoute_Sync withVerb:self.verb path:self.path requiresSession:self.requiresSession];
   route.handler = handler;
   route.isStandalone = self.isStandalone;
+  route.dispatchQueue = self.dispatchQueue;
   return route;
 }
 
@@ -147,6 +155,7 @@ static NSString *const FBRouteSessionPrefix = @"/session/:sessionID";
   route.target = target;
   route.action = action;
   route.isStandalone = self.isStandalone;
+  route.dispatchQueue = self.dispatchQueue;
   return route;
 }
 

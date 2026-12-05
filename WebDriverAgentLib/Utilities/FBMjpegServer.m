@@ -20,6 +20,9 @@
 #import "FBImageProcessor.h"
 #import "FBImageUtils.h"
 #import "XCUIScreen.h"
+#if TARGET_OS_IOS
+#import "FBAITKRuntime.h"
+#endif
 
 static const NSUInteger MAX_FPS = 60;
 static const NSTimeInterval FRAME_TIMEOUT = 1.;
@@ -42,9 +45,11 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
 
 @property (nonatomic, readonly) dispatch_queue_t backgroundQueue;
 @property (nonatomic, readonly) NSMutableArray<nw_connection_t> *listeningClients;
+@property (nonatomic, readonly) NSMutableSet<nw_connection_t> *h264Clients;
 @property (nonatomic, readonly) FBImageProcessor *imageProcessor;
 @property (nonatomic, assign) NSUInteger consecutiveScreenshotFailures;
 @property (atomic, assign) BOOL isStreaming;
+@property (nonatomic, assign) BOOL isCaptureScheduled;
 @property (nonatomic, assign) NSUInteger sentFramesCount;
 @property (nonatomic, assign) NSUInteger sentBytesCount;
 @property (nonatomic, assign) NSUInteger droppedFramesCount;
@@ -61,26 +66,41 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
   if ((self = [super init])) {
     _consecutiveScreenshotFailures = 0;
     _isStreaming = YES;
+    _isCaptureScheduled = NO;
     _sentFramesCount = 0;
     _sentBytesCount = 0;
     _listeningClients = [NSMutableArray array];
+    _h264Clients = [NSMutableSet set];
     _pendingFrameCounts = [NSMapTable mapTableWithKeyOptions:(NSPointerFunctionsOptions)(NSMapTableObjectPointerPersonality | NSMapTableStrongMemory)
                                                 valueOptions:(NSPointerFunctionsOptions)NSMapTableStrongMemory];
     _imageProcessor = [[FBImageProcessor alloc] init];
     dispatch_queue_attr_t queueAttributes = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0);
     _backgroundQueue = dispatch_queue_create(QUEUE_NAME, queueAttributes);
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(_backgroundQueue, ^{
-      [weakSelf streamScreenshot];
-    });
   }
   return self;
 }
 
+- (void)ensureCaptureLoopScheduled
+{
+  @synchronized (self.listeningClients) {
+    if (!self.isStreaming || 0 == self.listeningClients.count || self.isCaptureScheduled) {
+      return;
+    }
+    self.isCaptureScheduled = YES;
+  }
+  __weak typeof(self) weakSelf = self;
+  dispatch_async(self.backgroundQueue, ^{
+    [weakSelf streamScreenshot];
+  });
+}
+
 - (void)scheduleNextScreenshotWithInterval:(uint64_t)timerInterval timeStarted:(uint64_t)timeStarted
 {
-  if (!self.isStreaming) {
-    return;
+  @synchronized (self.listeningClients) {
+    if (!self.isStreaming || 0 == self.listeningClients.count) {
+      self.isCaptureScheduled = NO;
+      return;
+    }
   }
   uint64_t timeElapsed = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) - timeStarted;
   int64_t nextTickDelta = (int64_t)timerInterval - (int64_t)timeElapsed;
@@ -102,15 +122,18 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
   if (!self.isStreaming) {
     return;
   }
-  NSUInteger framerate = FBNormalizedMjpegFramerate(FBConfiguration.sharedInstance.mjpegServerFramerate);
-  uint64_t timerInterval = (uint64_t)(1.0 / (double)framerate * NSEC_PER_SEC);
-  uint64_t timeStarted = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
   @synchronized (self.listeningClients) {
     if (0 == self.listeningClients.count) {
-      [self scheduleNextScreenshotWithInterval:timerInterval timeStarted:timeStarted];
+      self.isCaptureScheduled = NO;
       return;
     }
   }
+  NSUInteger framerate = FBNormalizedMjpegFramerate(FBConfiguration.sharedInstance.mjpegServerFramerate);
+#if TARGET_OS_IOS
+  framerate = [[FBAITKRuntime sharedRuntime] effectiveMaxFpsForRequested:framerate];
+#endif
+  uint64_t timerInterval = (uint64_t)(1.0 / (double)framerate * NSEC_PER_SEC);
+  uint64_t timeStarted = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
 
   NSError *error;
   CGFloat compressionQuality = MAX(FBMinCompressionQuality,
@@ -134,6 +157,11 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
   self.consecutiveScreenshotFailures = 0;
 
   CGFloat scalingFactor = FBConfiguration.sharedInstance.mjpegScalingFactor / 100.0;
+#if TARGET_OS_IOS
+  if ([[FBAITKRuntime sharedRuntime] isUnderMemoryPressure]) {
+    scalingFactor = MIN(scalingFactor, 0.5);
+  }
+#endif
   __weak typeof(self) weakSelf = self;
   [self.imageProcessor submitImageData:screenshotData
                          scalingFactor:scalingFactor
@@ -148,24 +176,36 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
   if (!self.isStreaming) {
     return;
   }
-  NSString *chunkHeader = [NSString stringWithFormat:@"--BoundaryString\r\nContent-type: image/jpeg\r\nContent-Length: %@\r\n\r\n", @(screenshotData.length)];
-  NSMutableData *chunk = [[chunkHeader dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
-  [chunk appendData:screenshotData];
-  [chunk appendData:(id)[@"\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding]];
+  static NSData *trailerData;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    trailerData = [@"\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding];
+  });
+  NSString *chunkHeader = [NSString stringWithFormat:@"--BoundaryString\r\nContent-type: image/jpeg\r\nContent-Length: %lu\r\n\r\n", (unsigned long)screenshotData.length];
+  NSData *headerData = [chunkHeader dataUsingEncoding:NSUTF8StringEncoding];
+  dispatch_data_t headerDispatch = dispatch_data_create(headerData.bytes, headerData.length, self.backgroundQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+  dispatch_data_t bodyDispatch = dispatch_data_create(screenshotData.bytes, screenshotData.length, self.backgroundQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+  dispatch_data_t trailerDispatch = dispatch_data_create(trailerData.bytes, trailerData.length, self.backgroundQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+  dispatch_data_t prefixData = dispatch_data_create_concat(headerDispatch, bodyDispatch);
+  dispatch_data_t chunkDispatch = dispatch_data_create_concat(prefixData, trailerDispatch);
+  size_t chunkLength = headerData.length + screenshotData.length + trailerData.length;
+
   @synchronized (self.listeningClients) {
     if (!self.isStreaming || 0 == self.listeningClients.count) {
       return;
     }
     NSUInteger clientCount = self.listeningClients.count;
+    NSUInteger droppedInPass = 0;
     __weak typeof(self) weakSelf = self;
     for (nw_connection_t client in self.listeningClients) {
       NSUInteger pendingFrames = [self.pendingFrameCounts objectForKey:client].unsignedIntegerValue;
       if (pendingFrames >= MAX_PENDING_FRAMES_PER_CLIENT) {
         self.droppedFramesCount++;
+        droppedInPass++;
         continue;
       }
       [self.pendingFrameCounts setObject:@(pendingFrames + 1) forKey:client];
-      [self.socket writeData:chunk toClient:client completion:^(BOOL didSucceed) {
+      [self.socket writeDispatchData:chunkDispatch toClient:client completion:^(BOOL didSucceed) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (nil == strongSelf) {
           return;
@@ -181,7 +221,12 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
       }];
     }
     self.sentFramesCount++;
-    self.sentBytesCount += chunk.length * clientCount;
+    self.sentBytesCount += chunkLength * clientCount;
+#if TARGET_OS_IOS
+    FBAITKRuntime *runtime = [FBAITKRuntime sharedRuntime];
+    runtime.mjpegClientsCount = clientCount;
+    [runtime recordMjpegFramesSent:1 bytes:chunkLength * clientCount dropped:droppedInPass];
+#endif
     NSUInteger framerate = FBNormalizedMjpegFramerate(FBConfiguration.sharedInstance.mjpegServerFramerate);
     if (0 == self.sentFramesCount % framerate) {
       [FBLogger verboseLog:[NSString stringWithFormat:@"MJPEG stats: clients=%@ sentFrames=%@ sentBytes=%@ droppedFrames=%@",
@@ -201,8 +246,28 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
 
 - (void)client:(nw_connection_t)client didReceiveData:(NSData *)data
 {
+  id<FBTCPSocketDelegate> h264Delegate = self.h264Delegate;
   @synchronized (self.listeningClients) {
+    if ([self.h264Clients containsObject:client]) {
+      if (nil != h264Delegate) {
+        [h264Delegate client:client didReceiveData:data];
+      }
+      return;
+    }
     if ([self.listeningClients containsObject:client]) {
+      return;
+    }
+  }
+
+  if (nil != h264Delegate) {
+    NSString *prefix = [[NSString alloc] initWithData:[data subdataWithRange:NSMakeRange(0, MIN(data.length, (NSUInteger)64))]
+                                             encoding:NSUTF8StringEncoding];
+    if ([prefix hasPrefix:@"GET /aitk/h264"]) {
+      @synchronized (self.listeningClients) {
+        [self.h264Clients addObject:client];
+      }
+      [h264Delegate didClientConnect:client];
+      [h264Delegate client:client didReceiveData:data];
       return;
     }
   }
@@ -213,14 +278,33 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
   @synchronized (self.listeningClients) {
     [self.listeningClients addObject:client];
   }
+  [self ensureCaptureLoopScheduled];
 }
 
 - (void)didClientDisconnect:(nw_connection_t)client
 {
+  BOOL wasH264 = NO;
   @synchronized (self.listeningClients) {
-    [self.listeningClients removeObject:client];
-    [self.pendingFrameCounts removeObjectForKey:client];
+    wasH264 = [self.h264Clients containsObject:client];
+    if (wasH264) {
+      [self.h264Clients removeObject:client];
+    } else {
+      [self.listeningClients removeObject:client];
+      [self.pendingFrameCounts removeObjectForKey:client];
+    }
   }
+  if (wasH264) {
+    id<FBTCPSocketDelegate> h264Delegate = self.h264Delegate;
+    if (nil != h264Delegate) {
+      [h264Delegate didClientDisconnect:client];
+      return;
+    }
+  }
+#if TARGET_OS_IOS
+  @synchronized (self.listeningClients) {
+    [FBAITKRuntime sharedRuntime].mjpegClientsCount = self.listeningClients.count;
+  }
+#endif
   // Nothing is owed to a client that stopped listening, so its socket can go right away.
   nw_connection_cancel(client);
   [FBLogger log:@"Disconnected a client from screenshots broadcast"];
@@ -230,8 +314,10 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
 {
   self.isStreaming = NO;
   @synchronized (self.listeningClients) {
+    self.isCaptureScheduled = NO;
     NSArray<nw_connection_t> *clients = self.listeningClients.copy;
     [self.listeningClients removeAllObjects];
+    [self.h264Clients removeAllObjects];
     [self.pendingFrameCounts removeAllObjects];
     for (nw_connection_t client in clients) {
       nw_connection_cancel(client);

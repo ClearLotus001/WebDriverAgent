@@ -287,7 +287,7 @@ export class WebDriverAgent {
    *   },
    *   "build": {
    *     "time": "Jun 24 2018 17:08:21",
-   *     "productBundleIdentifier": "com.facebook.WebDriverAgentRunner"
+   *     "productBundleIdentifier": "com.clearlotus.WebDriverAgentRunner"
    *   }
    * }
    *
@@ -517,7 +517,7 @@ export class WebDriverAgent {
    *   },
    *   "build": {
    *     "time": "Jun 24 2018 17:08:21",
-   *     "productBundleIdentifier": "com.facebook.WebDriverAgentRunner"
+   *     "productBundleIdentifier": "com.clearlotus.WebDriverAgentRunner"
    *   }
    * }
    *

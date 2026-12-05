@@ -27,6 +27,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) FBTCPSocket *socket;
 
 /**
+ Optional H.264 stream delegate sharing the MJPEG listener port when a client requests `GET /aitk/h264`.
+ */
+@property (nonatomic, weak, nullable) id<FBTCPSocketDelegate> h264Delegate;
+
+/**
  Stops screenshot broadcasting and prevents future scheduling.
  */
 - (void)stopStreaming;

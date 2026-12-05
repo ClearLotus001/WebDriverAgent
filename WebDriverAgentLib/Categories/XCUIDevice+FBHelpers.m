@@ -23,7 +23,7 @@
 #import "FBXCTestDaemonsProxy.h"
 #import "XCUIDevice.h"
 
-static const NSTimeInterval FBHomeButtonCoolOffTime = 1.;
+static const NSTimeInterval FBHomeButtonCoolOffTime = 0.25;
 static const NSTimeInterval FBScreenLockTimeout = 5.;
 
 #if TARGET_OS_TV
@@ -123,7 +123,7 @@ static bool fb_isLocked;
 
 + (void)fb_registerAppforDetectLockState
 {
-  int notify_token;
+  int notify_token = 0;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wstrict-prototypes"
   notify_register_dispatch("com.apple.springboard.lockstate", &notify_token, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^(int token) {
@@ -132,6 +132,10 @@ static bool fb_isLocked;
     fb_isLocked = state != 0;
   });
 #pragma clang diagnostic pop
+  uint64_t initialState = 0;
+  if (NOTIFY_STATUS_OK == notify_get_state(notify_token, &initialState)) {
+    fb_isLocked = initialState != 0;
+  }
 }
 
 - (BOOL)fb_goToHomescreenWithError:(NSError **)error
@@ -179,12 +183,14 @@ static bool fb_isLocked;
   }
   [self pressButton:XCUIDeviceButtonHome];
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:FBHomeButtonCoolOffTime]];
-#if !TARGET_OS_TV
+  if (!fb_isLocked) {
+    return YES;
+  }
   [self pressButton:XCUIDeviceButtonHome];
-#else
-  [self pressButton:XCUIDeviceButtonHome];
-#endif
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:FBHomeButtonCoolOffTime]];
+  if (!fb_isLocked) {
+    return YES;
+  }
   return [[[[FBRunLoopSpinner new]
             timeout:FBScreenLockTimeout]
            timeoutErrorMessage:@"Timed out while waiting until the screen gets unlocked"]

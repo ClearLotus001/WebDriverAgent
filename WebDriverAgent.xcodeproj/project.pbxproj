@@ -1291,6 +1291,22 @@
 		77D6E2ADDCA4B3699EC5D998 /* ResultDataPublisher.framework in Embed XCTest dependencies */ = {isa = PBXBuildFile; fileRef = 4A87FE3382A533B8DEB7058B /* ResultDataPublisher.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		31DD0D697B49CF2268088116 /* XCTestSupport.framework in Embed XCTest dependencies */ = {isa = PBXBuildFile; fileRef = 68610745541FC52D7D4871B9 /* XCTestSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		F90EE9F08FCA503CB848FFA9 /* libXCTestSwiftSupport.dylib in Embed XCTest dependencies */ = {isa = PBXBuildFile; fileRef = 74FB18A20255DDF3F2C5FD18 /* libXCTestSwiftSupport.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A17C61D5A6ECDB4DC0A2B482 /* FBAITKCommands.h in Headers */ = {isa = PBXBuildFile; fileRef = A17CC3C1665FF94F9EBC748D /* FBAITKCommands.h */; };
+		A17C24B309FB25BF81381DD3 /* FBAITKCommands.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C90C1B7587781911B5599 /* FBAITKCommands.m */; };
+		A17C3983905074ADCC020CCF /* FBAITKFastHierarchy.h in Headers */ = {isa = PBXBuildFile; fileRef = A17C88D89A6E4C10940AD8CD /* FBAITKFastHierarchy.h */; };
+		A17CB7013578DA6A1276C189 /* FBAITKFastHierarchy.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C57D2CAB6385F7CB44B88 /* FBAITKFastHierarchy.m */; };
+		A17C3E810A4D396635D5D3A5 /* FBAITKFastImageProcessor.h in Headers */ = {isa = PBXBuildFile; fileRef = A17C2E70CFBD94C2047D5A6F /* FBAITKFastImageProcessor.h */; };
+		A17CE97D38CA4724AB98D626 /* FBAITKFastImageProcessor.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C3D616B0F78EE78B49108 /* FBAITKFastImageProcessor.m */; };
+		A17C28A8E96AA864D2404A31 /* FBAITKFastTouchEngine.h in Headers */ = {isa = PBXBuildFile; fileRef = A17CFEC5695B162964CD3729 /* FBAITKFastTouchEngine.h */; };
+		A17CD65EA7BC231E805D1C90 /* FBAITKFastTouchEngine.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C167FC54EC128E138C985 /* FBAITKFastTouchEngine.m */; };
+		A17C0373AB62DB58BE388518 /* FBAITKH264StreamServer.h in Headers */ = {isa = PBXBuildFile; fileRef = A17C8529C57C48D24E2D7F6E /* FBAITKH264StreamServer.h */; };
+		A17CB0DF3759FF88FAFD0069 /* FBAITKH264StreamServer.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C7A142C191DF40C9AB692 /* FBAITKH264StreamServer.m */; };
+		A17C25A034181E19CB0335E8 /* FBAITKRawResponsePayload.h in Headers */ = {isa = PBXBuildFile; fileRef = A17CABF6C1C86195B666C06B /* FBAITKRawResponsePayload.h */; };
+		A17C9E958FE2E18D71E73A39 /* FBAITKRawResponsePayload.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C5B3CF8F004D691298A03 /* FBAITKRawResponsePayload.m */; };
+		A17C16ABE2188291697F9136 /* FBAITKRuntime.h in Headers */ = {isa = PBXBuildFile; fileRef = A17CF507FD42370257DF4C10 /* FBAITKRuntime.h */; };
+		A17C24694C35355F42206610 /* FBAITKRuntime.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C98362212429EC783FC7E /* FBAITKRuntime.m */; };
+		A17C61CDC54B339E8319928C /* FBAITKTouchServer.h in Headers */ = {isa = PBXBuildFile; fileRef = A17CB006380FEC0231FC4CA3 /* FBAITKTouchServer.h */; };
+		A17CAE2FF21B8B1EE1538C78 /* FBAITKTouchServer.m in Sources */ = {isa = PBXBuildFile; fileRef = A17C485966860344F7ACE3B8 /* FBAITKTouchServer.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -2018,6 +2034,22 @@
 		4A87FE3382A533B8DEB7058B /* ResultDataPublisher.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ResultDataPublisher.framework; path = Developer/Library/PrivateFrameworks/ResultDataPublisher.framework; sourceTree = PLATFORM_DIR; };
 		68610745541FC52D7D4871B9 /* XCTestSupport.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTestSupport.framework; path = Developer/Library/PrivateFrameworks/XCTestSupport.framework; sourceTree = PLATFORM_DIR; };
 		74FB18A20255DDF3F2C5FD18 /* libXCTestSwiftSupport.dylib */ = {isa = PBXFileReference; lastKnownFileType = compiled.mach-o.dylib; name = libXCTestSwiftSupport.dylib; path = Developer/usr/lib/libXCTestSwiftSupport.dylib; sourceTree = PLATFORM_DIR; };
+		A17CC3C1665FF94F9EBC748D /* FBAITKCommands.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKCommands.h; sourceTree = "<group>"; };
+		A17C90C1B7587781911B5599 /* FBAITKCommands.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKCommands.m; sourceTree = "<group>"; };
+		A17C88D89A6E4C10940AD8CD /* FBAITKFastHierarchy.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKFastHierarchy.h; sourceTree = "<group>"; };
+		A17C57D2CAB6385F7CB44B88 /* FBAITKFastHierarchy.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKFastHierarchy.m; sourceTree = "<group>"; };
+		A17C2E70CFBD94C2047D5A6F /* FBAITKFastImageProcessor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKFastImageProcessor.h; sourceTree = "<group>"; };
+		A17C3D616B0F78EE78B49108 /* FBAITKFastImageProcessor.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKFastImageProcessor.m; sourceTree = "<group>"; };
+		A17CFEC5695B162964CD3729 /* FBAITKFastTouchEngine.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKFastTouchEngine.h; sourceTree = "<group>"; };
+		A17C167FC54EC128E138C985 /* FBAITKFastTouchEngine.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKFastTouchEngine.m; sourceTree = "<group>"; };
+		A17C8529C57C48D24E2D7F6E /* FBAITKH264StreamServer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKH264StreamServer.h; sourceTree = "<group>"; };
+		A17C7A142C191DF40C9AB692 /* FBAITKH264StreamServer.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKH264StreamServer.m; sourceTree = "<group>"; };
+		A17CABF6C1C86195B666C06B /* FBAITKRawResponsePayload.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKRawResponsePayload.h; sourceTree = "<group>"; };
+		A17C5B3CF8F004D691298A03 /* FBAITKRawResponsePayload.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKRawResponsePayload.m; sourceTree = "<group>"; };
+		A17CF507FD42370257DF4C10 /* FBAITKRuntime.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKRuntime.h; sourceTree = "<group>"; };
+		A17C98362212429EC783FC7E /* FBAITKRuntime.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKRuntime.m; sourceTree = "<group>"; };
+		A17CB006380FEC0231FC4CA3 /* FBAITKTouchServer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBAITKTouchServer.h; sourceTree = "<group>"; };
+		A17C485966860344F7ACE3B8 /* FBAITKTouchServer.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBAITKTouchServer.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -2820,6 +2852,7 @@
 		EEC288F81BF0ED2500B4DC79 /* WebDriverAgentLib */ = {
 			isa = PBXGroup;
 			children = (
+				A17C2D739937938B4C15E55C /* AITK */,
 				EE9AB73E1CAEDF0C008C271F /* Categories */,
 				EE9AB74F1CAEDF0C008C271F /* Commands */,
 				EE9AB7721CAEDF0C008C271F /* Resources */,
@@ -3034,6 +3067,29 @@
 				74FB18A20255DDF3F2C5FD18 /* libXCTestSwiftSupport.dylib */,
 			);
 			name = "Simulator XCTest dependencies";
+			sourceTree = "<group>";
+		};
+		A17C2D739937938B4C15E55C /* AITK */ = {
+			isa = PBXGroup;
+			children = (
+				A17CC3C1665FF94F9EBC748D /* FBAITKCommands.h */,
+				A17C90C1B7587781911B5599 /* FBAITKCommands.m */,
+				A17C88D89A6E4C10940AD8CD /* FBAITKFastHierarchy.h */,
+				A17C57D2CAB6385F7CB44B88 /* FBAITKFastHierarchy.m */,
+				A17C2E70CFBD94C2047D5A6F /* FBAITKFastImageProcessor.h */,
+				A17C3D616B0F78EE78B49108 /* FBAITKFastImageProcessor.m */,
+				A17CFEC5695B162964CD3729 /* FBAITKFastTouchEngine.h */,
+				A17C167FC54EC128E138C985 /* FBAITKFastTouchEngine.m */,
+				A17C8529C57C48D24E2D7F6E /* FBAITKH264StreamServer.h */,
+				A17C7A142C191DF40C9AB692 /* FBAITKH264StreamServer.m */,
+				A17CABF6C1C86195B666C06B /* FBAITKRawResponsePayload.h */,
+				A17C5B3CF8F004D691298A03 /* FBAITKRawResponsePayload.m */,
+				A17CF507FD42370257DF4C10 /* FBAITKRuntime.h */,
+				A17C98362212429EC783FC7E /* FBAITKRuntime.m */,
+				A17CB006380FEC0231FC4CA3 /* FBAITKTouchServer.h */,
+				A17C485966860344F7ACE3B8 /* FBAITKTouchServer.m */,
+			);
+			path = AITK;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -3650,6 +3706,14 @@
 			isa = PBXHeadersBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A17C61D5A6ECDB4DC0A2B482 /* FBAITKCommands.h in Headers */,
+				A17C3983905074ADCC020CCF /* FBAITKFastHierarchy.h in Headers */,
+				A17C3E810A4D396635D5D3A5 /* FBAITKFastImageProcessor.h in Headers */,
+				A17C28A8E96AA864D2404A31 /* FBAITKFastTouchEngine.h in Headers */,
+				A17C0373AB62DB58BE388518 /* FBAITKH264StreamServer.h in Headers */,
+				A17C25A034181E19CB0335E8 /* FBAITKRawResponsePayload.h in Headers */,
+				A17C16ABE2188291697F9136 /* FBAITKRuntime.h in Headers */,
+				A17C61CDC54B339E8319928C /* FBAITKTouchServer.h in Headers */,
 				EEE376491D59FAE900ED88DD /* XCUIElement+FBWebDriverAttributes.h in Headers */,
 				715AFAC11FFA29180053896D /* FBScreen.h in Headers */,
 				EE6B64FD1D0F86EF00E85F5D /* XCTestPrivateSymbols.h in Headers */,
@@ -4734,6 +4798,14 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A17C24B309FB25BF81381DD3 /* FBAITKCommands.m in Sources */,
+				A17CB7013578DA6A1276C189 /* FBAITKFastHierarchy.m in Sources */,
+				A17CE97D38CA4724AB98D626 /* FBAITKFastImageProcessor.m in Sources */,
+				A17CD65EA7BC231E805D1C90 /* FBAITKFastTouchEngine.m in Sources */,
+				A17CB0DF3759FF88FAFD0069 /* FBAITKH264StreamServer.m in Sources */,
+				A17C9E958FE2E18D71E73A39 /* FBAITKRawResponsePayload.m in Sources */,
+				A17C24694C35355F42206610 /* FBAITKRuntime.m in Sources */,
+				A17CAE2FF21B8B1EE1538C78 /* FBAITKTouchServer.m in Sources */,
 				EE158AC71CBD456F00A3E3F0 /* FBScreenshotCommands.m in Sources */,
 				7136A47A1E8918E60024FC3D /* XCUIElement+FBPickerWheel.m in Sources */,
 				6385F4A7220A40760095BBDB /* XCUIApplicationProcessDelay.m in Sources */,
@@ -5121,7 +5193,7 @@
 				);
 				ONLY_ACTIVE_ARCH = YES;
 				OTHER_LDFLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentLib;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentLib;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = watchos;
@@ -5209,7 +5281,7 @@
 				);
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentRunner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentRunner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
 				TARGETED_DEVICE_FAMILY = 3;
@@ -5269,7 +5341,7 @@
 				);
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentRunner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentRunner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
 				TARGETED_DEVICE_FAMILY = 3;
@@ -5331,7 +5403,7 @@
 					/Developer/Library/Frameworks,
 				);
 				OTHER_LDFLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentLib;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentLib;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
 				SKIP_INSTALL = YES;
@@ -5399,7 +5471,7 @@
 				);
 				ONLY_ACTIVE_ARCH = YES;
 				OTHER_LDFLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentLib;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentLib;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = appletvos;
@@ -5679,7 +5751,7 @@
 					/Developer/Library/Frameworks,
 				);
 				OTHER_LDFLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentLib;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentLib;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -5833,7 +5905,7 @@
 				);
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentRunner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentRunner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				TARGETED_DEVICE_FAMILY = 4;
@@ -5934,7 +6006,7 @@
 					/System/Developer/Library/Frameworks,
 				);
 				OTHER_LDFLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentLib;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentLib;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -6000,7 +6072,7 @@
 				);
 				ONLY_ACTIVE_ARCH = YES;
 				OTHER_LDFLAGS = "";
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentLib;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentLib;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -6250,7 +6322,7 @@
 					"$(inherited)",
 					"-all_load",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentRunner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentRunner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				USES_XCTRUNNER = YES;
 				WARNING_CFLAGS = (
@@ -6311,7 +6383,7 @@
 					"$(inherited)",
 					"-all_load",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentRunner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentRunner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				USES_XCTRUNNER = YES;
 				WARNING_CFLAGS = (
@@ -6369,7 +6441,7 @@
 				);
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.facebook.WebDriverAgentRunner;
+				PRODUCT_BUNDLE_IDENTIFIER = com.clearlotus.WebDriverAgentRunner;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				TARGETED_DEVICE_FAMILY = 4;

@@ -67,6 +67,16 @@ NS_ASSUME_NONNULL_BEGIN
                block:(void (^)(RouteRequest *request, RouteResponse *response))block;
 
 /**
+ Registers a route handler with an explicit target queue. When `queue` is non-nil, requests run
+ directly on `queue` without waiting on -routeQueue and without standalone waiter coalescing.
+ */
+- (void)handleMethod:(NSString *)method
+            withPath:(NSString *)path
+          standalone:(BOOL)standalone
+               queue:(nullable dispatch_queue_t)queue
+               block:(void (^)(RouteRequest *request, RouteResponse *response))block;
+
+/**
  Convenience for -handleMethod:@"GET" withPath:path block:block.
  */
 - (void)get:(NSString *)path withBlock:(void (^)(RouteRequest *request, RouteResponse *response))block;

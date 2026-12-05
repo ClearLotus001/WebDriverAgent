@@ -30,8 +30,11 @@
 
 - (BOOL)startWithError:(NSError **)error
 {
-  nw_parameters_t parameters = nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL,
-                                                                NW_PARAMETERS_DEFAULT_CONFIGURATION);
+  nw_parameters_t parameters = nw_parameters_create_secure_tcp(
+    NW_PARAMETERS_DISABLE_PROTOCOL,
+    ^(nw_protocol_options_t tcpOptions) {
+      nw_tcp_options_set_no_delay(tcpOptions, true);
+    });
   NSString *portString = [NSString stringWithFormat:@"%u", (unsigned int)self.port];
   // portString is always valid UTF8; -UTF8String is just declared nullable in general.
   const char * _Nonnull portCString = (const char * _Nonnull)portString.UTF8String;
@@ -207,6 +210,11 @@
 - (void)writeData:(NSData *)data toClient:(nw_connection_t)client completion:(nullable void (^)(BOOL didSucceed))completion
 {
   dispatch_data_t dispatchData = dispatch_data_create(data.bytes, data.length, self.socketQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+  [self writeDispatchData:dispatchData toClient:client completion:completion];
+}
+
+- (void)writeDispatchData:(dispatch_data_t)dispatchData toClient:(nw_connection_t)client completion:(nullable void (^)(BOOL didSucceed))completion
+{
   nw_connection_send(client, dispatchData, NW_CONNECTION_DEFAULT_STREAM_CONTEXT, false, ^(nw_error_t  _Nullable sendError) {
     if (completion) {
       // The send error must reach the caller: a failed write means the response never reached

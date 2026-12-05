@@ -67,6 +67,7 @@ static BOOL FBParseContentLength(NSString *value, NSUInteger *outLength)
 @property (nonatomic, copy, nullable) NSArray<NSString *> *keys;
 @property (nonatomic, copy) void (^block)(RouteRequest *request, RouteResponse *response);
 @property (nonatomic, assign) BOOL isStandalone;
+@property (nonatomic, strong, nullable) dispatch_queue_t dispatchQueue;
 @end
 
 @implementation FBHTTPRoute
@@ -246,10 +247,20 @@ static const int64_t FBStaleConnectionSweepIntervalSec = 10;
           standalone:(BOOL)standalone
                block:(void (^)(RouteRequest *request, RouteResponse *response))block
 {
+  [self handleMethod:method withPath:path standalone:standalone queue:nil block:block];
+}
+
+- (void)handleMethod:(NSString *)method
+            withPath:(NSString *)path
+          standalone:(BOOL)standalone
+               queue:(nullable dispatch_queue_t)queue
+               block:(void (^)(RouteRequest *request, RouteResponse *response))block
+{
   FBHTTPRoute *route = [self compiledRouteWithPath:path];
   route.verb = method.uppercaseString;
   route.block = block;
   route.isStandalone = standalone;
+  route.dispatchQueue = queue;
   [self.routes addObject:route];
 }
 
@@ -684,7 +695,7 @@ static const int64_t FBStaleConnectionSweepIntervalSec = 10;
     [self applyDefaultHeadersToResponse:response];
 
     NSString *sessionID = params[@"sessionID"];
-    if (route.isStandalone) {
+    if (route.isStandalone && nil == route.dispatchQueue) {
       // DELETE triggers -abandonPendingRequestsForSessionID: itself; tracking its own request
       // would make it abandon itself and write a response twice.
       NSString *trackedSessionID = [route.verb isEqualToString:@"DELETE"] ? nil : sessionID;
@@ -711,9 +722,9 @@ static const int64_t FBStaleConnectionSweepIntervalSec = 10;
         [self writeResponse:response toClient:client];
       }
     };
-    dispatch_queue_t routeQueue = self.routeQueue;
-    if (routeQueue) {
-      dispatch_async((dispatch_queue_t _Nonnull)routeQueue, invoke);
+    dispatch_queue_t targetQueue = route.dispatchQueue ?: self.routeQueue;
+    if (targetQueue) {
+      dispatch_async((dispatch_queue_t _Nonnull)targetQueue, invoke);
     } else {
       invoke();
     }

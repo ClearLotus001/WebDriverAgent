@@ -17,8 +17,8 @@
 #import "XCUIApplication+FBAlert.h"
 
 #define ALERT_TIMEOUT_SEC 30
-// Must not be less than FB_MONTORING_INTERVAL in FBAlertsMonitor
-#define ALERT_CHECK_INTERVAL_SEC 2
+#define INITIAL_WAIT_MS 150
+#define ALERT_POLL_INTERVAL_SEC 0.2
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 @implementation FBPasteboard
@@ -84,23 +84,23 @@
   }
 
   // https://github.com/appium/appium/issues/17392
-  __block id pasteboardContent;
+  __block id pasteboardContent = nil;
   dispatch_queue_t backgroundQueue = dispatch_queue_create("GetPasteboard", NULL);
-  __block BOOL didFinishGetPasteboard = NO;
+  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
   dispatch_async(backgroundQueue, ^{
     [invocation invoke];
     id __unsafe_unretained result;
     [invocation getReturnValue:&result];
     pasteboardContent = result;
-    didFinishGetPasteboard = YES;
+    dispatch_semaphore_signal(sem);
   });
-  uint64_t timeStarted = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
-  while (!didFinishGetPasteboard) {
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:ALERT_CHECK_INTERVAL_SEC]];
-    if (didFinishGetPasteboard) {
-      break;
-    }
 
+  if (0 == dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(INITIAL_WAIT_MS * NSEC_PER_MSEC)))) {
+    return pasteboardContent;
+  }
+
+  uint64_t timeStarted = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+  while (YES) {
     @try {
       [[FBAlert alertWithApplication:XCUIApplication.fb_systemApplication] accept];
     } @catch (NSException *e) {
@@ -109,8 +109,11 @@
       }
       // No alert is present on this tick - expected on most iterations of this poll loop
     }
+    if (0 == dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ALERT_POLL_INTERVAL_SEC * NSEC_PER_SEC)))) {
+      break;
+    }
     uint64_t timeElapsed = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) - timeStarted;
-    if (timeElapsed / NSEC_PER_SEC > timeout) {
+    if ((double)timeElapsed / (double)NSEC_PER_SEC > timeout) {
       NSString *description = [NSString stringWithFormat:@"Cannot handle pasteboard alert within %@s timeout", @(timeout)];
       if (error) {
         *error = [[FBErrorBuilder.builder withDescription:description] build];

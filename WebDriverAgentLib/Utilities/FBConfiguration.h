@@ -134,6 +134,11 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 @property (atomic, readonly) NSInteger mjpegServerPort;
 
 /**
+ The port number where the low-latency AITK streaming touch server listens (default 9101)
+ */
+@property (atomic, readonly) NSInteger aitkTouchServerPort;
+
+/**
  The maximum allowed HTTP request body size in bytes.
  Defaults to 1GB and can be overridden with the MAX_HTTP_REQUEST_BODY_SIZE environment variable.
  */

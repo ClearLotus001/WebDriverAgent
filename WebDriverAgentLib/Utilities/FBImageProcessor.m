@@ -25,7 +25,7 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
 @interface FBImageProcessor ()
 
 @property (nonatomic) NSData *nextImage;
-@property (nonatomic) NSMutableArray<void (^)(NSData *)> *pendingCompletionHandlers;
+@property (nonatomic, copy, nullable) void (^latestCompletionHandler)(NSData *);
 @property (nonatomic, readonly) NSLock *nextImageLock;
 @property (nonatomic, readonly) dispatch_queue_t scalingQueue;
 @property (atomic, assign) BOOL isScalingScheduled;
@@ -39,7 +39,7 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
   self = [super init];
   if (self) {
     _nextImageLock = [[NSLock alloc] init];
-    _pendingCompletionHandlers = [NSMutableArray array];
+    _latestCompletionHandler = nil;
     _scalingQueue = dispatch_queue_create("image.scaling.queue", NULL);
     _isScalingScheduled = NO;
   }
@@ -52,10 +52,12 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
 {
   [self.nextImageLock lock];
   if (self.nextImage != nil) {
-    [FBLogger verboseLog:@"Discarding screenshot"];
+    [FBLogger verboseLog:@"Discarding stale MJPEG screenshot"];
   }
   self.nextImage = image;
-  [self.pendingCompletionHandlers addObject:[completionHandler copy]];
+  // Latest-frame-wins: keep only the newest handler so slow scaling never fans out identical
+  // frames to multiple buffered callbacks.
+  self.latestCompletionHandler = [completionHandler copy];
   BOOL shouldSchedule = !self.isScalingScheduled;
   if (shouldSchedule) {
     self.isScalingScheduled = YES;
@@ -71,18 +73,16 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
         [self.nextImageLock lock];
         NSData *nextImageData = self.nextImage;
         self.nextImage = nil;
-        NSArray<void (^)(NSData *)> *handlers = [self.pendingCompletionHandlers copy];
-        [self.pendingCompletionHandlers removeAllObjects];
-        if (nextImageData == nil) {
+        void (^handler)(NSData *) = self.latestCompletionHandler;
+        self.latestCompletionHandler = nil;
+        if (nextImageData == nil || handler == nil) {
           self.isScalingScheduled = NO;
           [self.nextImageLock unlock];
           return;
         }
         [self.nextImageLock unlock];
 
-        // We do not want this value to be too high because then we get images larger in size than original ones
-        // Although, we also don't want to lose too much of the quality on recompression
-        CGFloat recompressionQuality = MAX(0.9,
+        CGFloat recompressionQuality = MAX(0.05,
                                            MIN(FBMaxCompressionQuality, (double)FBConfiguration.sharedInstance.mjpegServerScreenshotQuality / 100.0));
         NSData *thumbnailData = [self.class fixedImageDataWithImageData:nextImageData
                                                           scalingFactor:scalingFactor
@@ -93,13 +93,58 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
                                                          fixOrientation:FBConfiguration.sharedInstance.mjpegShouldFixOrientation
                                                      desiredOrientation:nil];
         NSData *processedImageData = thumbnailData ?: nextImageData;
-        for (void (^handler)(NSData *) in handlers) {
-          handler(processedImageData);
-        }
+        handler(processedImageData);
       }
     }
   });
 }
+
+#if !TARGET_OS_WATCH
++ (nullable CGImageRef)createRotatedCGImage:(CGImageRef)cgImage
+                            uiOrientation:(NSInteger)uiOrientation
+{
+  size_t srcWidth = CGImageGetWidth(cgImage);
+  size_t srcHeight = CGImageGetHeight(cgImage);
+  if (0 == srcWidth || 0 == srcHeight) {
+    return NULL;
+  }
+
+  // UIImageOrientation values: 0=Up, 1=Down, 2=Left, 3=Right
+  BOOL swapAxes = (2 == uiOrientation || 3 == uiOrientation);
+  size_t dstWidth = swapAxes ? srcHeight : srcWidth;
+  size_t dstHeight = swapAxes ? srcWidth : srcHeight;
+  CGColorSpaceRef colorSpace = CGImageGetColorSpace(cgImage);
+  CGColorSpaceRef fallbackSpace = NULL;
+  if (NULL == colorSpace) {
+    fallbackSpace = CGColorSpaceCreateDeviceRGB();
+    colorSpace = fallbackSpace;
+  }
+  uint32_t bitmapInfo = (uint32_t)(kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+  CGContextRef ctx = CGBitmapContextCreate(NULL, dstWidth, dstHeight, 8, dstWidth * 4, colorSpace, bitmapInfo);
+  if (NULL != fallbackSpace) {
+    CGColorSpaceRelease(fallbackSpace);
+  }
+  if (NULL == ctx) {
+    return NULL;
+  }
+  CGAffineTransform transform = CGAffineTransformIdentity;
+  if (1 == uiOrientation) {
+    transform = CGAffineTransformTranslate(transform, (CGFloat)dstWidth, (CGFloat)dstHeight);
+    transform = CGAffineTransformRotate(transform, (CGFloat)M_PI);
+  } else if (2 == uiOrientation) {
+    transform = CGAffineTransformTranslate(transform, 0.0, (CGFloat)dstHeight);
+    transform = CGAffineTransformRotate(transform, (CGFloat)(-M_PI_2));
+  } else if (3 == uiOrientation) {
+    transform = CGAffineTransformTranslate(transform, (CGFloat)dstWidth, 0.0);
+    transform = CGAffineTransformRotate(transform, (CGFloat)M_PI_2);
+  }
+  CGContextConcatCTM(ctx, transform);
+  CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, (CGFloat)srcWidth, (CGFloat)srcHeight), cgImage);
+  CGImageRef rotated = CGBitmapContextCreateImage(ctx);
+  CGContextRelease(ctx);
+  return rotated;
+}
+#endif
 
 + (nullable NSData *)fixedImageDataWithImageData:(NSData *)imageData
                                    scalingFactor:(CGFloat)scalingFactor
@@ -115,54 +160,110 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
     return [uti conformsToType:UTTypePNG] ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
 #else
     BOOL usesScaling = scalingFactor > 0.0 && scalingFactor < FBMaxScalingFactor;
-    if (!usesScaling && !fixOrientation) {
-      return [uti conformsToType:UTTypePNG] ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
+    BOOL wantsPng = [uti conformsToType:UTTypePNG];
+    BOOL sourceMatchesTarget = wantsPng ? FBIsPngImage(imageData) : FBIsJpegImage(imageData);
+
+    if (!usesScaling && !fixOrientation && sourceMatchesTarget) {
+      return imageData;
     }
-  
-    UIImage *image = [UIImage imageWithData:imageData];
-    if (nil == image
-        || ((image.imageOrientation == UIImageOrientationUp || !fixOrientation) && !usesScaling)) {
-      return [uti conformsToType:UTTypePNG] ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
-    }
-    
-    CGSize scaledSize = CGSizeMake(image.size.width * scalingFactor, image.size.height * scalingFactor);
-    if (!fixOrientation && usesScaling) {
-      dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-      __block UIImage *result = nil;
-      [image prepareThumbnailOfSize:scaledSize
-                  completionHandler:^(UIImage * _Nullable thumbnail) {
-        result = thumbnail;
-        dispatch_semaphore_signal(semaphore);
-      }];
-      dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
-      if (nil == result) {
-        return [uti conformsToType:UTTypePNG] ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
+
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)imageData, NULL);
+    if (NULL == source || 0 == CGImageSourceGetCount(source)) {
+      if (NULL != source) {
+        CFRelease(source);
       }
-      return [uti conformsToType:UTTypePNG]
-        ? UIImagePNGRepresentation(result)
-        : UIImageJPEGRepresentation(result, compressionQuality);
+      return wantsPng ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
     }
-  
-    UIGraphicsImageRendererFormat *format = [[UIGraphicsImageRendererFormat alloc] init];
-    // scaledSize already applies the requested factor in points. Preserve the
-    // image's pixels-per-point scale instead of applying that factor twice.
-    format.scale = image.scale;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:scaledSize
-                                                                               format:format];
-    UIImageOrientation desiredOrientation = orientation == nil
-      ? image.imageOrientation
-      : (UIImageOrientation)orientation.integerValue;
-    UIImage *uiImage = [UIImage imageWithCGImage:(CGImageRef)image.CGImage
-                                           scale:image.scale
-                                     orientation:desiredOrientation];
-    return [uti conformsToType:UTTypePNG]
-      ? [renderer PNGDataWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
-        [uiImage drawInRect:CGRectMake(0, 0, scaledSize.width, scaledSize.height)];
-      }]
-      : [renderer JPEGDataWithCompressionQuality:compressionQuality
-                                         actions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
-        [uiImage drawInRect:CGRectMake(0, 0, scaledSize.width, scaledSize.height)];
-      }];
+
+    CFDictionaryRef props = CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+    CGFloat pixelWidth = 0.0;
+    CGFloat pixelHeight = 0.0;
+    NSInteger exifOrientation = 1;
+    if (NULL != props) {
+      CFTypeRef widthVal = CFDictionaryGetValue(props, kCGImagePropertyPixelWidth);
+      CFTypeRef heightVal = CFDictionaryGetValue(props, kCGImagePropertyPixelHeight);
+      CFTypeRef oriVal = CFDictionaryGetValue(props, kCGImagePropertyOrientation);
+      if (NULL != widthVal && CFGetTypeID(widthVal) == CFNumberGetTypeID()) {
+        double w = 0.0;
+        CFNumberGetValue((CFNumberRef)widthVal, kCFNumberDoubleType, &w);
+        pixelWidth = (CGFloat)w;
+      }
+      if (NULL != heightVal && CFGetTypeID(heightVal) == CFNumberGetTypeID()) {
+        double h = 0.0;
+        CFNumberGetValue((CFNumberRef)heightVal, kCFNumberDoubleType, &h);
+        pixelHeight = (CGFloat)h;
+      }
+      if (NULL != oriVal && CFGetTypeID(oriVal) == CFNumberGetTypeID()) {
+        long long o = 1;
+        CFNumberGetValue((CFNumberRef)oriVal, kCFNumberLongLongType, &o);
+        exifOrientation = (NSInteger)o;
+      }
+      CFRelease(props);
+    }
+
+    // Fast path: upright source already encoded in the requested format with no downscale.
+    if (!usesScaling
+        && sourceMatchesTarget
+        && (!fixOrientation || (1 == exifOrientation && (nil == orientation || 0 == orientation.integerValue)))) {
+      CFRelease(source);
+      return imageData;
+    }
+
+    BOOL applyExifTransform = fixOrientation && (nil == orientation);
+    CGFloat maxDim = MAX(pixelWidth, pixelHeight);
+    CGImageRef cgImage = NULL;
+    if (usesScaling && maxDim > 0.0) {
+      CGFloat targetMaxPixel = MAX(1.0, floor(maxDim * scalingFactor));
+      NSDictionary *thumbOptions = @{
+        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(targetMaxPixel),
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @(applyExifTransform),
+      };
+      cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)thumbOptions);
+    } else if (applyExifTransform && exifOrientation > 1 && maxDim > 0.0) {
+      NSDictionary *orientOptions = @{
+        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(maxDim),
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
+      };
+      cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)orientOptions);
+    } else {
+      NSDictionary *decodeOptions = @{
+        (__bridge NSString *)kCGImageSourceShouldCache: @NO,
+      };
+      cgImage = CGImageSourceCreateImageAtIndex(source, 0, (__bridge CFDictionaryRef)decodeOptions);
+    }
+    CFRelease(source);
+
+    if (NULL == cgImage) {
+      return wantsPng ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
+    }
+
+    if (fixOrientation && nil != orientation && 0 != orientation.integerValue) {
+      CGImageRef rotated = [self createRotatedCGImage:cgImage uiOrientation:orientation.integerValue];
+      if (NULL != rotated) {
+        CGImageRelease(cgImage);
+        cgImage = rotated;
+      }
+    }
+
+    NSMutableData *outputData = [NSMutableData data];
+    CFStringRef destType = (__bridge CFStringRef)uti.identifier;
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)outputData, destType, 1, NULL);
+    if (NULL == destination) {
+      CGImageRelease(cgImage);
+      return wantsPng ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
+    }
+    NSDictionary *encodeProps = wantsPng
+      ? @{}
+      : @{ (__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @(compressionQuality) };
+    CGImageDestinationAddImage(destination, cgImage, (__bridge CFDictionaryRef)encodeProps);
+    BOOL finalized = CGImageDestinationFinalize(destination);
+    CFRelease(destination);
+    CGImageRelease(cgImage);
+    return finalized ? outputData.copy : nil;
 #endif
   }
 }

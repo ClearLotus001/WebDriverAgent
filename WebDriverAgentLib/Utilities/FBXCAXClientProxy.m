@@ -153,14 +153,23 @@ static NSRecursiveLock *FBApplicationStateTimeoutLock(void)
                                       inDepth:(BOOL)inDepth
                                         error:(NSError **)error
 {
-  NSMutableDictionary *parameters = [NSMutableDictionary dictionaryWithDictionary:self.defaultParameters];
-  if (!inDepth) {
-    parameters[FBSnapshotMaxDepthKey] = @1;
+  NSDictionary *extra = inDepth ? nil : @{ FBSnapshotMaxDepthKey: @1 };
+  return [self snapshotForElement:element attributes:attributes parameters:extra error:error];
+}
+
+- (id<FBXCElementSnapshot>)snapshotForElement:(id<FBXCAccessibilityElement>)element
+                                   attributes:(NSArray<NSString *> *)attributes
+                                   parameters:(NSDictionary<NSString *, id> *)parameters
+                                        error:(NSError **)error
+{
+  NSMutableDictionary *merged = [NSMutableDictionary dictionaryWithDictionary:self.defaultParameters];
+  if (nil != parameters) {
+    [merged addEntriesFromDictionary:parameters];
   }
 
   id result = [FBAXClient requestSnapshotForElement:element
                                          attributes:attributes
-                                         parameters:[parameters copy]
+                                         parameters:[merged copy]
                                               error:error];
   id<FBXCElementSnapshot> snapshot = [result valueForKey:@"_rootElementSnapshot"];
   return nil == snapshot ? result : snapshot;

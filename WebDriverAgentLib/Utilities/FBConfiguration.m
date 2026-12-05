@@ -25,6 +25,7 @@
 
 static NSUInteger const DefaultStartingPort = 8100;
 static NSUInteger const DefaultMjpegServerPort = 9100;
+static NSUInteger const DefaultAitkTouchServerPort = 9101;
 static NSUInteger const DefaultPortRange = 100;
 static UInt64 const DefaultHttpRequestBodySizeLimit = 1024ull * 1024ull * 1024ull;
 
@@ -158,6 +159,24 @@ static NSString *const axSettingsClassName = @"AXSettings";
   }
 
   return DefaultMjpegServerPort;
+}
+
+- (NSInteger)aitkTouchServerPort
+{
+  NSString *portFromArguments = [self.class valueFromArguments:NSProcessInfo.processInfo.arguments
+                                                        forKey:@"--aitk-control-port"];
+  NSInteger parsedArg = [portFromArguments integerValue];
+  if (parsedArg > 0 && parsedArg <= 65535) {
+    return parsedArg;
+  }
+
+  NSString *envPort = NSProcessInfo.processInfo.environment[@"AITK_CONTROL_PORT"];
+  NSInteger parsedEnv = [envPort integerValue];
+  if (parsedEnv > 0 && parsedEnv <= 65535) {
+    return parsedEnv;
+  }
+
+  return DefaultAitkTouchServerPort;
 }
 
 - (UInt64)httpRequestBodySizeLimit
@@ -339,7 +358,7 @@ static NSString *const axSettingsClassName = @"AXSettings";
 
 - (void)resetSessionSettings
 {
-  self.shouldTerminateApp = YES;
+  self.shouldTerminateApp = NO;
   self.shouldUseCompactResponses = YES;
   self.elementResponseAttributes = @"type,label";
   self.maxTypingFrequencyOverride = @(self.defaultTypingFrequency);
@@ -349,8 +368,8 @@ static NSString *const axSettingsClassName = @"AXSettings";
   self.acceptAlertButtonSelector = @"";
   self.dismissAlertButtonSelector = @"";
   self.autoClickAlertSelector = @"";
-  self.waitForIdleTimeout = 10.;
-  self.animationCoolOffTimeout = 2.;
+  self.waitForIdleTimeout = 0.;
+  self.animationCoolOffTimeout = 0.;
   self.accessibilityDeadline = 0.;
   // 50 should be enough for the majority of the cases. The performance is acceptable for values up to 100.
   FBSetCustomParameterForElementSnapshot(FBSnapshotMaxDepthKey, @50);

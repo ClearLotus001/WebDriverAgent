@@ -25,6 +25,11 @@
 #import "FBLogger.h"
 
 #import "XCUIDevice+FBHelpers.h"
+#if TARGET_OS_IOS
+#import "FBAITKH264StreamServer.h"
+#import "FBAITKRuntime.h"
+#import "FBAITKTouchServer.h"
+#endif
 
 static NSString *const FBServerURLBeginMarker = @"ServerURLHere->";
 static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
@@ -34,6 +39,10 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
 @property (nonatomic, strong) FBHTTPServer *server;
 @property (nonatomic, nullable) FBTCPSocket *screenshotsBroadcaster;
 @property (nonatomic, nullable, strong) FBMjpegServer *mjpegServer;
+#if TARGET_OS_IOS
+@property (nonatomic, nullable, strong) FBAITKH264StreamServer *h264StreamServer;
+@property (nonatomic, nullable, strong) FBAITKTouchServer *aitkTouchServer;
+#endif
 @property (atomic, assign) BOOL keepAlive;
 @end
 
@@ -62,11 +71,17 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
 - (void)startServing
 {
   [FBLogger logFmt:@"Built at %s %s", __DATE__, __TIME__];
+#if TARGET_OS_IOS
+  [[FBAITKRuntime sharedRuntime] warmUpOnMainThread];
+#endif
   self.exceptionHandler = [FBExceptionHandler new];
   if (![self startHTTPServer]) {
     return;
   }
   [self initScreenshotsBroadcaster];
+#if TARGET_OS_IOS
+  [self initAitkTouchServer];
+#endif
 
   self.keepAlive = YES;
   NSRunLoop *runLoop = [NSRunLoop mainRunLoop];
@@ -123,6 +138,9 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
   }
 
   NSString *serverHost = bindingIP ?: ([XCUIDevice sharedDevice].fb_wifiIPAddress ?: @"127.0.0.1");
+#if TARGET_OS_IOS
+  [FBAITKRuntime sharedRuntime].httpPort = [self.server port];
+#endif
   [FBLogger logFmt:@"%@http://%@:%d%@", FBServerURLBeginMarker, serverHost, [self.server port], FBServerURLEndMarker];
   return YES;
 }
@@ -138,18 +156,59 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
   self.screenshotsBroadcaster.interface = FBConfiguration.sharedInstance.bindingIPAddress;
   self.mjpegServer.socket = self.screenshotsBroadcaster;
   self.screenshotsBroadcaster.delegate = self.mjpegServer;
+#if TARGET_OS_IOS
+  self.h264StreamServer = [[FBAITKH264StreamServer alloc] init];
+  self.h264StreamServer.socket = self.screenshotsBroadcaster;
+  self.mjpegServer.h264Delegate = self.h264StreamServer;
+  [FBAITKRuntime sharedRuntime].activeH264StreamServer = self.h264StreamServer;
+#endif
   NSError *error;
   if (![self.screenshotsBroadcaster startWithError:&error]) {
     [FBLogger logFmt:@"Cannot init screenshots broadcaster service on port %@. Original error: %@", @(FBConfiguration.sharedInstance.mjpegServerPort), error.description];
     [self.mjpegServer stopStreaming];
+#if TARGET_OS_IOS
+    [self.h264StreamServer stopStreaming];
+    self.h264StreamServer = nil;
+    [FBAITKRuntime sharedRuntime].activeH264StreamServer = nil;
+#endif
     self.mjpegServer = nil;
     self.screenshotsBroadcaster = nil;
   }
 }
 
+#if TARGET_OS_IOS
+- (void)initAitkTouchServer
+{
+  uint16_t port = (uint16_t)FBConfiguration.sharedInstance.aitkTouchServerPort;
+  FBAITKTouchServer *touchServer = [[FBAITKTouchServer alloc]
+                                    initWithPort:port
+                                    interface:FBConfiguration.sharedInstance.bindingIPAddress];
+  NSError *error = nil;
+  if ([touchServer startWithError:&error]) {
+    self.aitkTouchServer = touchServer;
+    [FBLogger logFmt:@"AITK streaming touch server listening on port %u", (unsigned int)touchServer.port];
+  } else {
+    [FBLogger logFmt:@"Cannot init AITK streaming touch server on port %u: %@", (unsigned int)port, error.description];
+  }
+}
+
+- (void)stopAitkTouchServer
+{
+  if (nil != self.aitkTouchServer) {
+    [self.aitkTouchServer stop];
+    self.aitkTouchServer = nil;
+  }
+}
+#endif
+
 - (void)stopScreenshotsBroadcaster
 {
   if (nil == self.screenshotsBroadcaster) {
+#if TARGET_OS_IOS
+    [self.h264StreamServer stopStreaming];
+    self.h264StreamServer = nil;
+    [FBAITKRuntime sharedRuntime].activeH264StreamServer = nil;
+#endif
     self.mjpegServer = nil;
     return;
   }
@@ -158,6 +217,12 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
   if ([(NSObject *)delegate respondsToSelector:@selector(stopStreaming)]) {
     [(FBMjpegServer *)delegate stopStreaming];
   }
+#if TARGET_OS_IOS
+  self.mjpegServer.h264Delegate = nil;
+  [self.h264StreamServer stopStreaming];
+  self.h264StreamServer = nil;
+  [FBAITKRuntime sharedRuntime].activeH264StreamServer = nil;
+#endif
   self.screenshotsBroadcaster.delegate = nil;
   [self.screenshotsBroadcaster stop];
   self.screenshotsBroadcaster = nil;
@@ -199,6 +264,9 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
   [NSNotificationCenter.defaultCenter removeObserver:self name:FBSessionWasKilledNotification object:nil];
   [FBSession.activeSession kill];
   [self stopScreenshotsBroadcaster];
+#if TARGET_OS_IOS
+  [self stopAitkTouchServer];
+#endif
   if (self.server.isRunning) {
     [self.server stop:NO];
   }
@@ -236,7 +304,7 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
   for (Class<FBCommandHandler> commandHandler in commandHandlerClasses) {
     NSArray *routes = [commandHandler routes];
     for (FBRoute *route in routes) {
-      [self.server handleMethod:route.verb withPath:route.path standalone:route.isStandalone block:^(RouteRequest *request, RouteResponse *response) {
+      [self.server handleMethod:route.verb withPath:route.path standalone:route.isStandalone queue:route.dispatchQueue block:^(RouteRequest *request, RouteResponse *response) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (nil == strongSelf) {
           return;

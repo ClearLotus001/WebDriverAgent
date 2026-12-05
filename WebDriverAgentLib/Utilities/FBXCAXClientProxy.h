@@ -27,6 +27,11 @@ NS_ASSUME_NONNULL_BEGIN
                                                inDepth:(BOOL)inDepth
                                                  error:(NSError **)error;
 
+- (nullable id<FBXCElementSnapshot>)snapshotForElement:(id<FBXCAccessibilityElement>)element
+                                            attributes:(nullable NSArray<NSString *> *)attributes
+                                            parameters:(nullable NSDictionary<NSString *, id> *)parameters
+                                                 error:(NSError **)error;
+
 - (NSArray<id<FBXCAccessibilityElement>> *)activeApplications;
 
 - (id<FBXCAccessibilityElement>)systemApplication;

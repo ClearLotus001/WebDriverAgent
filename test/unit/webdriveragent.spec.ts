@@ -437,7 +437,7 @@ describe('WebDriverAgent', function () {
       it('should have xctrunner automatically with default bundle id', function () {
         const args = Object.assign({}, fakeConstructorArgs);
         const agent = new WebDriverAgent(args);
-        assert.strictEqual(agent.bundleIdForXctest, 'com.facebook.WebDriverAgentRunner.xctrunner');
+        assert.strictEqual(agent.bundleIdForXctest, 'com.clearlotus.WebDriverAgentRunner.xctrunner');
       });
 
       it('should allow an empty string as xctrunner suffix', function () {
@@ -452,7 +452,7 @@ describe('WebDriverAgent', function () {
         const args = Object.assign({}, fakeConstructorArgs);
         args.updatedWDABundleIdSuffix = '';
         const agent = new WebDriverAgent(args);
-        assert.strictEqual(agent.bundleIdForXctest, 'com.facebook.WebDriverAgentRunner');
+        assert.strictEqual(agent.bundleIdForXctest, 'com.clearlotus.WebDriverAgentRunner');
       });
 
       it('should have an arbitrary xctrunner suffix', function () {
