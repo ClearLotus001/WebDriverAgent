@@ -7,7 +7,6 @@
 
 #import <mach/mach.h>
 #import <mach/mach_time.h>
-#import <stdatomic.h>
 
 #import "FBConfiguration.h"
 #import "FBErrorBuilder.h"
@@ -16,6 +15,7 @@
 #import "FBXCTestDaemonsProxy.h"
 #import "XCTMessagingChannel_RunnerToDaemon-Protocol.h"
 #import "XCUIApplication+FBHelpers.h"
+#import "XCUIApplication.h"
 #import "XCUIDevice+FBHelpers.h"
 #import "XCUIDevice.h"
 #import "XCUIScreen.h"
@@ -267,7 +267,8 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
       }
       [sorted sortUsingSelector:@selector(compare:)];
       p50 = sorted[countSnapshot / 2].doubleValue;
-      NSUInteger p95Idx = (NSUInteger)MIN((double)(countSnapshot - 1), floor((double)countSnapshot * 0.95));
+      double rawIdx = MIN((double)(countSnapshot - 1), floor((double)countSnapshot * 0.95));
+      NSUInteger p95Idx = (NSUInteger)rawIdx;
       p95 = sorted[p95Idx].doubleValue;
     }
     mFrames = self.mjpegSentFrames;
@@ -316,10 +317,10 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
                         forceKeyframe:(BOOL)forceKeyframe
 {
   if (nil != fps && fps.integerValue > 0) {
-    FBConfiguration.sharedInstance.mjpegServerFramerate = (NSUInteger)MIN(60, MAX(1, fps.integerValue));
+    FBConfiguration.sharedInstance.mjpegServerFramerate = (NSUInteger)MIN((NSInteger)60, MAX((NSInteger)1, fps.integerValue));
   }
   if (nil != quality && quality.integerValue > 0) {
-    FBConfiguration.sharedInstance.mjpegServerScreenshotQuality = (NSUInteger)MIN(100, MAX(5, quality.integerValue));
+    FBConfiguration.sharedInstance.mjpegServerScreenshotQuality = (NSUInteger)MIN((NSInteger)100, MAX((NSInteger)5, quality.integerValue));
   }
   if (nil != maxSize && maxSize.doubleValue > 0.0 && self.nativeScreenBounds.size.height > 0.0) {
     CGFloat maxPx = MAX(self.nativeScreenBounds.size.width, self.nativeScreenBounds.size.height);
@@ -390,7 +391,7 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
   SEL targetSel = enabled
     ? @selector(_XCT_acquireUserPresenceAssertionWithReply:)
     : @selector(_XCT_clearUserPresenceAssertionWithReply:);
-  if (![proxy respondsToSelector:targetSel]) {
+  if (![(NSObject *)proxy respondsToSelector:targetSel]) {
     if (error) {
       *error = [[[FBErrorBuilder builder]
                  withDescription:@"Current XCTest daemon does not support UserPresence assertions"]
@@ -410,7 +411,7 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
   } else {
     [proxy _XCT_clearUserPresenceAssertionWithReply:replyBlock];
   }
-  if (0 != dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)))) {
+  if (0 != dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2ULL * NSEC_PER_SEC)))) {
     if (error) {
       *error = [[[FBErrorBuilder builder] withDescription:@"UserPresence assertion timed out"] build];
     }
@@ -463,7 +464,7 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
     XCUIScreen *screen = [FBScreen currentScreenWithError:nil] ?: XCUIScreen.mainScreen;
     natW = CGRectGetWidth(screen.bounds);
     natH = CGRectGetHeight(screen.bounds);
-    scale = screen.scale > 0.0 ? screen.scale : scale;
+    scale = screen.scale > 0.0 ? (CGFloat)screen.scale : scale;
   }
 
   CGFloat portraitPxW = MIN(natW, natH);
@@ -502,10 +503,12 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
   }];
 
   if (nil != activeApp) {
+    NSString *appIdentifier = activeApp.identifier;
+    NSString *appBundleId = activeApp.bundleID ?: @"unknown";
     result[@"activeApp"] = @{
-      @"bundleId": activeApp.bundleID ?: @"unknown",
+      @"bundleId": appBundleId,
       @"pid": @(activeApp.processID),
-      @"name": activeApp.identifier ?: (activeApp.bundleID ?: @"unknown"),
+      @"name": appIdentifier.length > 0 ? appIdentifier : appBundleId,
     };
   }
   return result.copy;
@@ -549,12 +552,12 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
     @"diskTotalBytes": @(diskTotal),
     @"diskFreeBytes": @(diskFree),
     @"maximumFramesPerSecond": @(self.maximumFramesPerSecond),
-    @"isLocked": meta[@"isLocked"],
+    @"isLocked": meta[@"isLocked"] ?: @NO,
     @"activeApp": meta[@"activeApp"] ?: @{},
-    @"screenSize": meta[@"screenSize"],
-    @"physicalSize": meta[@"physicalSize"],
-    @"scale": meta[@"scale"],
-    @"interfaceOrientation": meta[@"interfaceOrientation"],
+    @"screenSize": meta[@"screenSize"] ?: @{},
+    @"physicalSize": meta[@"physicalSize"] ?: @{},
+    @"scale": meta[@"scale"] ?: @(self.screenScale),
+    @"interfaceOrientation": meta[@"interfaceOrientation"] ?: @(UIInterfaceOrientationPortrait),
     @"wifiIp": [XCUIDevice sharedDevice].fb_wifiIPAddress ?: NSNull.null,
   };
 }

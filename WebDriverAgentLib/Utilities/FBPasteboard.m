@@ -95,7 +95,7 @@
     dispatch_semaphore_signal(sem);
   });
 
-  if (0 == dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(INITIAL_WAIT_MS * NSEC_PER_MSEC)))) {
+  if (0 == dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((uint64_t)INITIAL_WAIT_MS * NSEC_PER_MSEC)))) {
     return pasteboardContent;
   }
 
@@ -109,7 +109,7 @@
       }
       // No alert is present on this tick - expected on most iterations of this poll loop
     }
-    if (0 == dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ALERT_POLL_INTERVAL_SEC * NSEC_PER_SEC)))) {
+    if (0 == dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ALERT_POLL_INTERVAL_SEC * (double)NSEC_PER_SEC)))) {
       break;
     }
     uint64_t timeElapsed = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) - timeStarted;

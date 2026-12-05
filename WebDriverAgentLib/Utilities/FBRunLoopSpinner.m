@@ -24,16 +24,16 @@ static const NSTimeInterval FBWaitInterval = 0.1;
 
 + (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block
 {
-  __block atomic_bool didFinish = ATOMIC_VAR_INIT(false);
+  __block atomic_bool didFinish = false;
   CFRunLoopRef runLoop = CFRunLoopGetCurrent();
   CFRetain(runLoop);
   @try {
     block(^{
-      atomic_store(&didFinish, true);
+      atomic_store_explicit(&didFinish, true, memory_order_release);
       CFRunLoopStop(runLoop);
       CFRunLoopWakeUp(runLoop);
     });
-    while (!atomic_load(&didFinish)) {
+    while (!atomic_load_explicit(&didFinish, memory_order_acquire)) {
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, FBWaitInterval, true);
     }
   } @finally {

@@ -8,12 +8,12 @@
 #if TARGET_OS_IOS
 
 #import <mach/mach_time.h>
+#import <time.h>
 
 #import "FBAITKRuntime.h"
 #import "FBConfiguration.h"
 #import "FBErrorBuilder.h"
 #import "FBLogger.h"
-#import "FBXCTestDaemonsProxy.h"
 #import "XCPointerEventPath.h"
 #import "XCSynthesizedEventRecord.h"
 #import "XCUIDevice+FBHelpers.h"
@@ -21,6 +21,14 @@
 #import "XCUIElement+FBTyping.h"
 
 static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
+
+static double FBAITKDoubleValue(id _Nullable raw, double fallback)
+{
+  if ([raw isKindOfClass:NSNumber.class] || [raw isKindOfClass:NSString.class]) {
+    return [raw doubleValue];
+  }
+  return fallback;
+}
 
 @interface FBAITKStreamingPointerEntry : NSObject
 @property (nonatomic, assign) CGPoint lastPoint;
@@ -147,16 +155,16 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
     NSDictionary<NSString *, id> *item = (NSDictionary<NSString *, id> *)rawItem;
     NSString *type = [item[@"type"] isKindOfClass:NSString.class] ? (NSString *)item[@"type"] : @"";
     if ([type isEqualToString:@"pause"]) {
-      double durationSec = MAX(0.0, [item[@"duration"] doubleValue] / 1000.0);
+      double durationSec = MAX(0.0, FBAITKDoubleValue(item[@"duration"], 0.0) / 1000.0);
       offsetSec += durationSec;
     } else if ([type isEqualToString:@"pointerMove"]) {
-      double rawX = [item[@"x"] doubleValue];
-      double rawY = [item[@"y"] doubleValue];
+      double rawX = FBAITKDoubleValue(item[@"x"], (double)currentPoint.x);
+      double rawY = FBAITKDoubleValue(item[@"y"], (double)currentPoint.y);
       NSString *origin = [item[@"origin"] isKindOfClass:NSString.class] ? (NSString *)item[@"origin"] : @"viewport";
       CGPoint nextPt = [origin isEqualToString:@"pointer"]
         ? CGPointMake(currentPoint.x + (CGFloat)rawX, currentPoint.y + (CGFloat)rawY)
         : CGPointMake((CGFloat)rawX, (CGFloat)rawY);
-      double durationSec = MAX(0.0, [item[@"duration"] doubleValue] / 1000.0);
+      double durationSec = MAX(0.0, FBAITKDoubleValue(item[@"duration"], 0.0) / 1000.0);
       offsetSec += durationSec;
       currentPoint = nextPt;
       if (isDown && nil != path) {
@@ -164,7 +172,8 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
       }
     } else if ([type isEqualToString:@"pointerDown"]) {
       if (nil != item[@"x"] && nil != item[@"y"]) {
-        currentPoint = CGPointMake((CGFloat)[item[@"x"] doubleValue], (CGFloat)[item[@"y"] doubleValue]);
+        currentPoint = CGPointMake((CGFloat)FBAITKDoubleValue(item[@"x"], (double)currentPoint.x),
+                                   (CGFloat)FBAITKDoubleValue(item[@"y"], (double)currentPoint.y));
       }
       if (nil == path) {
         path = [[XCPointerEventPath alloc] initForTouchAtPoint:currentPoint offset:offsetSec];
@@ -216,6 +225,7 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
                                                       orientation:orientation];
     double maxDurationSec = 0.0;
     NSUInteger pathCount = 0;
+    NSError *lastPathErr = nil;
     for (id rawSeq in sequences) {
       if (![rawSeq isKindOfClass:NSDictionary.class]) {
         continue;
@@ -229,8 +239,8 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
       NSError *pathErr = nil;
       XCPointerEventPath *path = [self buildPointerPathFromItems:items outMaxOffset:&pathOffset error:&pathErr];
       if (nil == path) {
-        if (nil != pathErr && nil == error) {
-          return NO;
+        if (nil != pathErr) {
+          lastPathErr = pathErr;
         }
         continue;
       }
@@ -240,7 +250,7 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
     }
     if (0 == pathCount) {
       if (error) {
-        *error = [[[FBErrorBuilder builder] withDescription:@"No valid pointer event paths in actions"] build];
+        *error = lastPathErr ?: [[[FBErrorBuilder builder] withDescription:@"No valid pointer event paths in actions"] build];
       }
       return NO;
     }
@@ -255,17 +265,19 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
   NSString *op = [payload[@"op"] isKindOfClass:NSString.class] ? (NSString *)payload[@"op"] : @"";
   BOOL ok = NO;
   if ([op isEqualToString:@"tap"]) {
-    CGPoint pt = CGPointMake((CGFloat)[payload[@"x"] doubleValue], (CGFloat)[payload[@"y"] doubleValue]);
-    double durationSec = nil != payload[@"durationMs"]
-      ? MAX(0.01, [payload[@"durationMs"] doubleValue] / 1000.0)
-      : MAX(0.01, [payload[@"duration"] doubleValue]);
+    CGPoint pt = CGPointMake((CGFloat)FBAITKDoubleValue(payload[@"x"], 0.0),
+                             (CGFloat)FBAITKDoubleValue(payload[@"y"], 0.0));
+    double durationSec = ([payload[@"durationMs"] isKindOfClass:NSNumber.class] || [payload[@"durationMs"] isKindOfClass:NSString.class])
+      ? MAX(0.01, FBAITKDoubleValue(payload[@"durationMs"], 10.0) / 1000.0)
+      : MAX(0.01, FBAITKDoubleValue(payload[@"duration"], 0.01));
     XCSynthesizedEventRecord *record = [self createRecordWithName:@"AITK Tap" displayID:displayID orientation:orientation];
     XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:pt offset:0.0];
     [path liftUpAtOffset:durationSec];
     [record addPointerEventPath:path];
     ok = [self synthesizeRecordDirect:record timeout:durationSec + 5.0 error:error];
   } else if ([op isEqualToString:@"doubleTap"]) {
-    CGPoint pt = CGPointMake((CGFloat)[payload[@"x"] doubleValue], (CGFloat)[payload[@"y"] doubleValue]);
+    CGPoint pt = CGPointMake((CGFloat)FBAITKDoubleValue(payload[@"x"], 0.0),
+                             (CGFloat)FBAITKDoubleValue(payload[@"y"], 0.0));
     XCSynthesizedEventRecord *record = [self createRecordWithName:@"AITK DoubleTap" displayID:displayID orientation:orientation];
     XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:pt offset:0.0];
     [path liftUpAtOffset:0.02];
@@ -274,22 +286,27 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
     [record addPointerEventPath:path];
     ok = [self synthesizeRecordDirect:record timeout:5.0 error:error];
   } else if ([op isEqualToString:@"longPress"]) {
-    CGPoint pt = CGPointMake((CGFloat)[payload[@"x"] doubleValue], (CGFloat)[payload[@"y"] doubleValue]);
-    double durationSec = MAX(0.3, (nil != payload[@"durationMs"] ? [payload[@"durationMs"] doubleValue] / 1000.0 : [payload[@"duration"] doubleValue]));
+    CGPoint pt = CGPointMake((CGFloat)FBAITKDoubleValue(payload[@"x"], 0.0),
+                             (CGFloat)FBAITKDoubleValue(payload[@"y"], 0.0));
+    double durationSec = MAX(0.3, (([payload[@"durationMs"] isKindOfClass:NSNumber.class] || [payload[@"durationMs"] isKindOfClass:NSString.class])
+                                   ? FBAITKDoubleValue(payload[@"durationMs"], 500.0) / 1000.0
+                                   : FBAITKDoubleValue(payload[@"duration"], 0.5)));
     XCSynthesizedEventRecord *record = [self createRecordWithName:@"AITK LongPress" displayID:displayID orientation:orientation];
     XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:pt offset:0.0];
     [path liftUpAtOffset:durationSec];
     [record addPointerEventPath:path];
     ok = [self synthesizeRecordDirect:record timeout:durationSec + 5.0 error:error];
   } else if ([op isEqualToString:@"swipe"]) {
-    CGPoint fromPt = CGPointMake((CGFloat)[payload[@"fromX"] doubleValue], (CGFloat)[payload[@"fromY"] doubleValue]);
-    CGPoint toPt = CGPointMake((CGFloat)[payload[@"toX"] doubleValue], (CGFloat)[payload[@"toY"] doubleValue]);
-    double preHoldSec = MAX(0.0, [payload[@"preHoldMs"] doubleValue] / 1000.0);
-    double rawDuration = [payload[@"duration"] doubleValue];
-    double moveSec = nil != payload[@"durationMs"]
-      ? MAX(0.05, [payload[@"durationMs"] doubleValue] / 1000.0)
+    CGPoint fromPt = CGPointMake((CGFloat)FBAITKDoubleValue(payload[@"fromX"], 0.0),
+                                 (CGFloat)FBAITKDoubleValue(payload[@"fromY"], 0.0));
+    CGPoint toPt = CGPointMake((CGFloat)FBAITKDoubleValue(payload[@"toX"], 0.0),
+                               (CGFloat)FBAITKDoubleValue(payload[@"toY"], 0.0));
+    double preHoldSec = MAX(0.0, FBAITKDoubleValue(payload[@"preHoldMs"], 0.0) / 1000.0);
+    double rawDuration = FBAITKDoubleValue(payload[@"duration"], 0.0);
+    double moveSec = ([payload[@"durationMs"] isKindOfClass:NSNumber.class] || [payload[@"durationMs"] isKindOfClass:NSString.class])
+      ? MAX(0.05, FBAITKDoubleValue(payload[@"durationMs"], 250.0) / 1000.0)
       : MAX(0.05, rawDuration > 0.0 ? rawDuration : 0.25);
-    double postHoldSec = MAX(0.0, [payload[@"postHoldMs"] doubleValue] / 1000.0);
+    double postHoldSec = MAX(0.0, FBAITKDoubleValue(payload[@"postHoldMs"], 0.0) / 1000.0);
     XCSynthesizedEventRecord *record = [self createRecordWithName:@"AITK Swipe" displayID:displayID orientation:orientation];
     XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:fromPt offset:preHoldSec];
     [path moveToPoint:toPt atOffset:preHoldSec + moveSec];
@@ -442,6 +459,9 @@ static NSString *const FBAITKTouchDomain = @"com.aitk.wda.touch";
   }
   for (NSString *key in toRelease) {
     FBAITKStreamingPointerEntry *entry = toRelease[key];
+    if (nil == entry) {
+      continue;
+    }
     NSString *pointerStr = [key substringFromIndex:prefix.length];
     NSInteger pointerId = pointerStr.integerValue;
     XCSynthesizedEventRecord *record = [self createRecordWithName:@"AITK Cleanup Lift"

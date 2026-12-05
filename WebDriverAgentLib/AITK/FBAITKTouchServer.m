@@ -8,6 +8,7 @@
 #if TARGET_OS_IOS
 
 #import <mach/mach_time.h>
+#import <time.h>
 
 #import "FBAITKFastTouchEngine.h"
 #import "FBAITKRuntime.h"
@@ -122,7 +123,7 @@
     NSError *jsonError = nil;
     id parsed = [NSJSONSerialization JSONObjectWithData:lineData options:(NSJSONReadingOptions)0 error:&jsonError];
     if (![parsed isKindOfClass:NSDictionary.class]) {
-      [self sendReply:@{ @"ok": @NO, @"error": @"Invalid JSON command" } toClient:client];
+      [self sendReply:@{ @"ok": @NO, @"error": jsonError.localizedDescription ?: @"Invalid JSON command" } toClient:client];
       return;
     }
     NSDictionary<NSString *, id> *cmd = (NSDictionary<NSString *, id> *)parsed;
@@ -140,10 +141,12 @@
     if ([op isEqualToString:@"touch"]) {
       NSString *action = [cmd[@"action"] isKindOfClass:NSString.class] ? (NSString *)cmd[@"action"] : @"";
       NSInteger pointerId = [cmd[@"pointerId"] isKindOfClass:NSNumber.class] ? [cmd[@"pointerId"] integerValue] : 0;
-      CGPoint pt = CGPointMake((CGFloat)[cmd[@"x"] doubleValue], (CGFloat)[cmd[@"y"] doubleValue]);
-      UIInterfaceOrientation ori = (UIInterfaceOrientation)([cmd[@"interfaceOrientation"] isKindOfClass:NSNumber.class]
-        ? [cmd[@"interfaceOrientation"] integerValue]
-        : 0);
+      double xVal = [cmd[@"x"] isKindOfClass:NSNumber.class] ? [cmd[@"x"] doubleValue] : 0.0;
+      double yVal = [cmd[@"y"] isKindOfClass:NSNumber.class] ? [cmd[@"y"] doubleValue] : 0.0;
+      CGPoint pt = CGPointMake((CGFloat)xVal, (CGFloat)yVal);
+      UIInterfaceOrientation ori = [cmd[@"interfaceOrientation"] isKindOfClass:NSNumber.class]
+        ? (UIInterfaceOrientation)[cmd[@"interfaceOrientation"] integerValue]
+        : UIInterfaceOrientationUnknown;
       long long displayID = [cmd[@"displayId"] isKindOfClass:NSNumber.class] ? [cmd[@"displayId"] longLongValue] : 0;
       BOOL persistent = engine.persistentTouchSupported;
       BOOL ok = [engine executeStreamingTouchForClientID:clientID

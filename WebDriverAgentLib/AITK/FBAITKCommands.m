@@ -8,6 +8,7 @@
 #if TARGET_OS_IOS
 
 #import <mach/mach_time.h>
+#import <time.h>
 
 #import "FBAITKFastHierarchy.h"
 #import "FBAITKFastTouchEngine.h"
@@ -22,6 +23,7 @@
 #import "FBRoute.h"
 #import "FBRouteRequest.h"
 #import "XCUIApplication+FBHelpers.h"
+#import "XCUIApplication.h"
 #import "XCUIDevice+FBHelpers.h"
 #import "XCUIElement+FBTyping.h"
 
@@ -118,7 +120,7 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
 
 + (id<FBResponsePayload>)handleGetMeta:(FBRouteRequest *)request
 {
-  BOOL includeActiveApp = !FBAITKBoolParam(request.parameters, @"includeActiveApp", YES) ? NO : YES;
+  BOOL includeActiveApp = FBAITKBoolParam(request.parameters, @"includeActiveApp", YES);
   NSDictionary<NSString *, id> *meta = [[FBAITKRuntime sharedRuntime] buildMetaDictionaryIncludingActiveApp:includeActiveApp];
   return FBAITKCompactJSONPayload(meta, kHTTPStatusCodeOK);
 }
@@ -139,7 +141,7 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
 
 + (id<FBResponsePayload>)handleKeepAwake:(FBRouteRequest *)request
 {
-  BOOL enabled = nil == request.arguments[@"enabled"] ? YES : [request.arguments[@"enabled"] boolValue];
+  BOOL enabled = FBAITKBoolParam(request.arguments, @"enabled", YES);
   NSError *error = nil;
   BOOL ok = [[FBAITKRuntime sharedRuntime] setKeepAwakeEnabled:enabled error:&error];
   if (!ok) {
@@ -156,7 +158,7 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
   NSNumber *fps = [request.arguments[@"fps"] isKindOfClass:NSNumber.class] ? request.arguments[@"fps"] : nil;
   NSNumber *bitrate = [request.arguments[@"bitrate"] isKindOfClass:NSNumber.class] ? request.arguments[@"bitrate"] : nil;
   NSNumber *quality = [request.arguments[@"quality"] isKindOfClass:NSNumber.class] ? request.arguments[@"quality"] : nil;
-  BOOL forceKeyframe = [request.arguments[@"forceKeyframe"] boolValue];
+  BOOL forceKeyframe = FBAITKBoolParam(request.arguments, @"forceKeyframe", NO);
   [[FBAITKRuntime sharedRuntime] updateStreamConfigWithMaxSize:maxSize
                                                            fps:fps
                                                        bitrate:bitrate
@@ -202,9 +204,9 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
   FBAITKRuntime *runtime = [FBAITKRuntime sharedRuntime];
   UIInterfaceOrientation ori = [runtime currentInterfaceOrientationWithApp:nil];
   NSDictionary<NSString *, NSString *> *headers = @{
-    @"X-AITK-Width": [NSString stringWithFormat:@"%ld", (long)llround(pixelSize.width)],
-    @"X-AITK-Height": [NSString stringWithFormat:@"%ld", (long)llround(pixelSize.height)],
-    @"X-AITK-Scale": [NSString stringWithFormat:@"%.2f", runtime.screenScale > 0.0 ? runtime.screenScale : 1.0],
+    @"X-AITK-Width": [NSString stringWithFormat:@"%lld", llround(pixelSize.width)],
+    @"X-AITK-Height": [NSString stringWithFormat:@"%lld", llround(pixelSize.height)],
+    @"X-AITK-Scale": [NSString stringWithFormat:@"%.2f", (double)(runtime.screenScale > 0.0 ? runtime.screenScale : 1.0)],
     @"X-AITK-Orientation": [NSString stringWithFormat:@"%ld", (long)ori],
     @"X-AITK-Capture-Ms": [NSString stringWithFormat:@"%.2f", elapsedMs],
   };
@@ -294,7 +296,11 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
     });
   }
 
-  dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
+  if (0 != dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30ULL * NSEC_PER_SEC)))) {
+    return FBResponseWithUnknownError([NSError errorWithDomain:@"com.aitk.wda"
+                                                          code:4
+                                                      userInfo:@{NSLocalizedDescriptionKey: @"Observe timed out"}]);
+  }
   if (nil == meta) {
     meta = [runtime buildMetaDictionaryIncludingActiveApp:YES];
   }
@@ -318,8 +324,8 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
     @"screenshotFormat": format,
   } mutableCopy];
   if (pixelSize.width > 0.0 && pixelSize.height > 0.0) {
-    jsonBody[@"width"] = @((NSInteger)llround(pixelSize.width));
-    jsonBody[@"height"] = @((NSInteger)llround(pixelSize.height));
+    jsonBody[@"width"] = @(llround(pixelSize.width));
+    jsonBody[@"height"] = @(llround(pixelSize.height));
   }
 
   if ([encoding isEqualToString:@"json"]) {
@@ -364,22 +370,24 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"'text' string is required" traceback:nil]);
   }
   NSString *text = (NSString *)rawText;
-  BOOL clearFirst = [request.arguments[@"clearFirst"] boolValue];
-  BOOL restorePasteboard = [request.arguments[@"restorePasteboard"] boolValue];
+  BOOL clearFirst = FBAITKBoolParam(request.arguments, @"clearFirst", NO);
+  BOOL restorePasteboard = FBAITKBoolParam(request.arguments, @"restorePasteboard", NO);
   NSUInteger typingSpeed = FBAITKUIntParam(request.arguments, @"typingSpeed", 60);
 
-  if ([request.arguments[@"x"] isKindOfClass:NSNumber.class]
-      && [request.arguments[@"y"] isKindOfClass:NSNumber.class]) {
+  id rawX = request.arguments[@"x"];
+  id rawY = request.arguments[@"y"];
+  if ([rawX isKindOfClass:NSNumber.class] && [rawY isKindOfClass:NSNumber.class]) {
     NSError *tapErr = nil;
     NSMutableDictionary *tapPayload = [@{
       @"op": @"tap",
-      @"x": request.arguments[@"x"],
-      @"y": request.arguments[@"y"],
+      @"x": rawX,
+      @"y": rawY,
     } mutableCopy];
-    if ([request.arguments[@"displayId"] isKindOfClass:NSNumber.class]) {
-      tapPayload[@"displayId"] = request.arguments[@"displayId"];
+    id rawDisplayId = request.arguments[@"displayId"];
+    if ([rawDisplayId isKindOfClass:NSNumber.class]) {
+      tapPayload[@"displayId"] = rawDisplayId;
     }
-    if (![[FBAITKFastTouchEngine sharedEngine] executePayload:tapPayload outDetails:nil error:&tapErr]) {
+    if (![[FBAITKFastTouchEngine sharedEngine] executePayload:tapPayload outDetails:NULL error:&tapErr]) {
       return FBResponseWithUnknownError(tapErr ?: [NSError errorWithDomain:@"com.aitk.wda" code:7 userInfo:@{NSLocalizedDescriptionKey: @"Pre-input tap failed"}]);
     }
   }
@@ -515,11 +523,13 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
   if (nil == app) {
     return errPayload ?: FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"'bundleId' string is required" traceback:nil]);
   }
-  if ([request.arguments[@"arguments"] isKindOfClass:NSArray.class]) {
-    app.launchArguments = request.arguments[@"arguments"];
+  id rawArgs = request.arguments[@"arguments"];
+  if ([rawArgs isKindOfClass:NSArray.class]) {
+    app.launchArguments = (NSArray<NSString *> *)rawArgs;
   }
-  if ([request.arguments[@"environment"] isKindOfClass:NSDictionary.class]) {
-    app.launchEnvironment = request.arguments[@"environment"];
+  id rawEnv = request.arguments[@"environment"];
+  if ([rawEnv isKindOfClass:NSDictionary.class]) {
+    app.launchEnvironment = (NSDictionary<NSString *, NSString *> *)rawEnv;
   }
   [app launch];
   return FBAITKCompactJSONPayload(@{

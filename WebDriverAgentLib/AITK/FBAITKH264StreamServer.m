@@ -8,6 +8,7 @@
 #if TARGET_OS_IOS
 
 #import <mach/mach_time.h>
+#import <time.h>
 @import CoreMedia;
 @import CoreVideo;
 @import UniformTypeIdentifiers;
@@ -54,7 +55,7 @@ static const NSTimeInterval FBAITKH264FrameTimeout = 1.0;
 @property (nonatomic, assign) NSUInteger targetMaxSize;
 @property (nonatomic, assign) NSUInteger targetFps;
 @property (nonatomic, assign) NSUInteger targetBitrate;
-@property (nonatomic, assign) BOOL forceNextKeyframe;
+@property (atomic, assign) BOOL forceNextKeyframe;
 @property (nonatomic, assign) uint64_t startMonotonicNs;
 @property (nonatomic, assign) uint64_t lastScreenshotHash;
 @property (nonatomic, assign) uint64_t lastEncodedAtNs;
@@ -88,8 +89,8 @@ static NSData *FBAITKBuildWirePacket(uint8_t flags,
   header[9] = (uint8_t)(height & 0xFF);
   header[10] = 0;
   header[11] = 0;
-  for (int i = 0; i < 8; i++) {
-    header[12 + i] = (uint8_t)((ptsUs >> (56 - i * 8)) & 0xFF);
+  for (unsigned int i = 0; i < 8U; i++) {
+    header[12U + i] = (uint8_t)((ptsUs >> (56U - i * 8U)) & 0xFF);
   }
   uint32_t len = (uint32_t)payload.length;
   header[20] = (uint8_t)((len >> 24) & 0xFF);
@@ -247,10 +248,10 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
       return;
     }
     if (nil != maxSize && maxSize.integerValue >= 256) {
-      strongSelf.targetMaxSize = (NSUInteger)MIN(4096, maxSize.integerValue);
+      strongSelf.targetMaxSize = (NSUInteger)MIN((NSInteger)4096, maxSize.integerValue);
     }
     if (nil != fps && fps.integerValue >= 1) {
-      strongSelf.targetFps = (NSUInteger)MIN(60, fps.integerValue);
+      strongSelf.targetFps = (NSUInteger)MIN((NSInteger)60, fps.integerValue);
       if (NULL != strongSelf->_compressionSession) {
         VTSessionSetProperty(strongSelf->_compressionSession,
                              kVTCompressionPropertyKey_ExpectedFrameRate,
@@ -258,7 +259,7 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
       }
     }
     if (nil != bitrate && bitrate.integerValue >= 200000) {
-      strongSelf.targetBitrate = (NSUInteger)MIN(25000000, bitrate.integerValue);
+      strongSelf.targetBitrate = (NSUInteger)MIN((NSInteger)25000000, bitrate.integerValue);
       if (NULL != strongSelf->_compressionSession) {
         VTSessionSetProperty(strongSelf->_compressionSession,
                              kVTCompressionPropertyKey_AverageBitRate,
@@ -334,8 +335,10 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
                                                  timeout:FBAITKH264FrameTimeout
                                                    error:&error];
   if (nil == jpegData) {
+    [FBLogger verboseLog:[NSString stringWithFormat:@"AITK H264 capture failed: %@", error.localizedDescription ?: @"unknown"]];
     self.consecutiveFailures++;
-    NSTimeInterval backoff = MIN(8.0, 0.5 * (1 << MIN(self.consecutiveFailures, (NSUInteger)4)));
+    NSUInteger shift = MIN(self.consecutiveFailures, (NSUInteger)4);
+    NSTimeInterval backoff = MIN(8.0, 0.5 * (double)(1UL << shift));
     [self scheduleNextCaptureWithIntervalNs:(uint64_t)(backoff * (double)NSEC_PER_SEC) startedNs:startedNs];
     return;
   }
@@ -417,7 +420,10 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
   if (NULL != attachments && CFArrayGetCount(attachments) > 0) {
     CFDictionaryRef dict = (CFDictionaryRef)CFArrayGetValueAtIndex(attachments, 0);
     if (NULL != dict && CFDictionaryContainsKey(dict, kCMSampleAttachmentKey_NotSync)) {
-      isKeyframe = !CFBooleanGetValue((CFBooleanRef)CFDictionaryGetValue(dict, kCMSampleAttachmentKey_NotSync));
+      CFBooleanRef notSync = (CFBooleanRef)CFDictionaryGetValue(dict, kCMSampleAttachmentKey_NotSync);
+      if (NULL != notSync) {
+        isKeyframe = !CFBooleanGetValue(notSync);
+      }
     }
   }
 
@@ -430,9 +436,7 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
       size_t spsSize = 0;
       const uint8_t *pps = NULL;
       size_t ppsSize = 0;
-      int nalHeaderLen = 4;
-      size_t paramCount = 0;
-      OSStatus spsStatus = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 0, &sps, &spsSize, &paramCount, &nalHeaderLen);
+      OSStatus spsStatus = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 0, &sps, &spsSize, NULL, NULL);
       OSStatus ppsStatus = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 1, &pps, &ppsSize, NULL, NULL);
       if (noErr == spsStatus && noErr == ppsStatus && NULL != sps && NULL != pps) {
         NSMutableData *annexBConfig = [NSMutableData dataWithCapacity:8 + spsSize + ppsSize];
@@ -526,15 +530,18 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
           requestNextKeyframe = YES;
           continue;
         }
-        NSData *initCfg = configPacketData
-          ?: (nil != self.lastConfigAnnexB
-              ? FBAITKBuildWirePacket(FBAITKH264FlagConfig,
-                                      self.currentOrientation,
-                                      (uint16_t)_encodedWidth,
-                                      (uint16_t)_encodedHeight,
-                                      0,
-                                      (NSData * _Nonnull)self.lastConfigAnnexB)
-              : nil);
+        NSData *initCfg = configPacketData;
+        if (nil == initCfg) {
+          NSData *lastConfig = self.lastConfigAnnexB;
+          if (nil != lastConfig) {
+            initCfg = FBAITKBuildWirePacket(FBAITKH264FlagConfig,
+                                            self.currentOrientation,
+                                            (uint16_t)_encodedWidth,
+                                            (uint16_t)_encodedHeight,
+                                            0,
+                                            lastConfig);
+          }
+        }
         if (nil != initCfg) {
           dispatch_data_t initCfgDispatch = dispatch_data_create(initCfg.bytes,
                                                                  initCfg.length,
@@ -629,7 +636,10 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
     "X-AITK-Video-Protocol: 1\r\n"
     "X-AITK-Codec: h264\r\n"
     "Content-Type: application/octet-stream\r\n\r\n";
-  [self.socket writeData:(NSData * _Nonnull)[headers dataUsingEncoding:NSUTF8StringEncoding] toClient:client];
+  NSData *headerData = [headers dataUsingEncoding:NSUTF8StringEncoding];
+  if (nil != headerData) {
+    [self.socket writeData:headerData toClient:client];
+  }
 
   FBAITKH264ClientState *state = [FBAITKH264ClientState new];
   state.handshakeCompleted = YES;

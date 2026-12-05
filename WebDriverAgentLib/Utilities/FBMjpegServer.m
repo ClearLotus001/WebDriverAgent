@@ -132,7 +132,7 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
 #if TARGET_OS_IOS
   framerate = [[FBAITKRuntime sharedRuntime] effectiveMaxFpsForRequested:framerate];
 #endif
-  uint64_t timerInterval = (uint64_t)(1.0 / (double)framerate * NSEC_PER_SEC);
+  uint64_t timerInterval = (uint64_t)(1.0 / (double)framerate * (double)NSEC_PER_SEC);
   uint64_t timeStarted = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
 
   NSError *error;
@@ -159,7 +159,7 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
   CGFloat scalingFactor = FBConfiguration.sharedInstance.mjpegScalingFactor / 100.0;
 #if TARGET_OS_IOS
   if ([[FBAITKRuntime sharedRuntime] isUnderMemoryPressure]) {
-    scalingFactor = MIN(scalingFactor, 0.5);
+    scalingFactor = MIN(scalingFactor, (CGFloat)0.5);
   }
 #endif
   __weak typeof(self) weakSelf = self;
@@ -176,13 +176,16 @@ static NSUInteger FBNormalizedMjpegFramerate(NSUInteger framerate)
   if (!self.isStreaming) {
     return;
   }
-  static NSData *trailerData;
+  static NSData *trailerData = nil;
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
     trailerData = [@"\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding];
   });
   NSString *chunkHeader = [NSString stringWithFormat:@"--BoundaryString\r\nContent-type: image/jpeg\r\nContent-Length: %lu\r\n\r\n", (unsigned long)screenshotData.length];
   NSData *headerData = [chunkHeader dataUsingEncoding:NSUTF8StringEncoding];
+  if (nil == headerData || nil == trailerData) {
+    return;
+  }
   dispatch_data_t headerDispatch = dispatch_data_create(headerData.bytes, headerData.length, self.backgroundQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
   dispatch_data_t bodyDispatch = dispatch_data_create(screenshotData.bytes, screenshotData.length, self.backgroundQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
   dispatch_data_t trailerDispatch = dispatch_data_create(trailerData.bytes, trailerData.length, self.backgroundQueue, DISPATCH_DATA_DESTRUCTOR_DEFAULT);

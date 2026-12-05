@@ -49,12 +49,19 @@ static void FBAITKReadSourceMetadata(CGImageSourceRef source,
   CFRelease(props);
 }
 
-static nullable CGImageRef FBAITKDecodeCGImage(CGImageSourceRef source,
-                                               size_t srcW,
-                                               size_t srcH,
-                                               NSUInteger maxSize,
-                                               BOOL fixOrientation,
-                                               NSInteger exifOrientation)
+static CGImageRef _Nullable FBAITKCreateDecodedCGImage(CGImageSourceRef source,
+                                                         size_t srcW,
+                                                         size_t srcH,
+                                                         NSUInteger maxSize,
+                                                         BOOL fixOrientation,
+                                                         NSInteger exifOrientation) CF_RETURNS_RETAINED;
+
+static CGImageRef _Nullable FBAITKCreateDecodedCGImage(CGImageSourceRef source,
+                                                         size_t srcW,
+                                                         size_t srcH,
+                                                         NSUInteger maxSize,
+                                                         BOOL fixOrientation,
+                                                         NSInteger exifOrientation)
 {
   size_t maxDim = MAX(srcW, srcH);
   BOOL needsScale = (maxSize > 0 && maxDim > maxSize);
@@ -121,7 +128,7 @@ static nullable CGImageRef FBAITKDecodeCGImage(CGImageSourceRef source,
       return imageData;
     }
 
-    CGImageRef cgImage = FBAITKDecodeCGImage(source, srcW, srcH, maxSize, fixOrientation, exifOri);
+    CGImageRef cgImage = FBAITKCreateDecodedCGImage(source, srcW, srcH, maxSize, fixOrientation, exifOri);
     CFRelease(source);
     if (NULL == cgImage) {
       return nil;
@@ -149,7 +156,7 @@ static nullable CGImageRef FBAITKDecodeCGImage(CGImageSourceRef source,
       ? @{}
       : @{ (__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @(clampedQuality) };
     CGImageDestinationAddImage(dest, cgImage, (__bridge CFDictionaryRef)props);
-    BOOL ok = CGImageDestinationFinalize(dest);
+    BOOL ok = (BOOL)CGImageDestinationFinalize(dest);
     CFRelease(dest);
     CGImageRelease(cgImage);
     return ok ? outData.copy : nil;
@@ -180,7 +187,7 @@ static nullable CGImageRef FBAITKDecodeCGImage(CGImageSourceRef source,
       *outExifOrientation = exifOri;
     }
 
-    CGImageRef cgImage = FBAITKDecodeCGImage(source, srcW, srcH, maxSize, fixOrientation, exifOri);
+    CGImageRef cgImage = FBAITKCreateDecodedCGImage(source, srcW, srcH, maxSize, fixOrientation, exifOri);
     CFRelease(source);
     if (NULL == cgImage) {
       return NULL;
@@ -224,6 +231,9 @@ static nullable CGImageRef FBAITKDecodeCGImage(CGImageSourceRef source,
     CVPixelBufferRef pixelBuffer = NULL;
     CVReturn bufStatus = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, *poolRef, &pixelBuffer);
     if (kCVReturnSuccess != bufStatus || NULL == pixelBuffer) {
+      if (NULL != pixelBuffer) {
+        CVPixelBufferRelease(pixelBuffer);
+      }
       CGImageRelease(cgImage);
       return NULL;
     }
@@ -233,11 +243,15 @@ static nullable CGImageRef FBAITKDecodeCGImage(CGImageSourceRef source,
     size_t bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer);
     CGColorSpaceRef rgbSpace = CGColorSpaceCreateDeviceRGB();
     uint32_t bitmapInfo = (uint32_t)(kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    CGContextRef ctx = CGBitmapContextCreate(baseAddress, alignedW, alignedH, 8, bytesPerRow, rgbSpace, bitmapInfo);
-    CGColorSpaceRelease(rgbSpace);
-    if (NULL != ctx) {
-      CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, (CGFloat)alignedW, (CGFloat)alignedH), cgImage);
-      CGContextRelease(ctx);
+    if (NULL != baseAddress && NULL != rgbSpace) {
+      CGContextRef ctx = CGBitmapContextCreate(baseAddress, alignedW, alignedH, 8, bytesPerRow, rgbSpace, bitmapInfo);
+      if (NULL != ctx) {
+        CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, (CGFloat)alignedW, (CGFloat)alignedH), cgImage);
+        CGContextRelease(ctx);
+      }
+    }
+    if (NULL != rgbSpace) {
+      CGColorSpaceRelease(rgbSpace);
     }
     CVPixelBufferUnlockBaseAddress(pixelBuffer, (CVPixelBufferLockFlags)0);
     CGImageRelease(cgImage);

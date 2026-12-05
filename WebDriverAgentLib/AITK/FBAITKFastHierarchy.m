@@ -8,6 +8,7 @@
 #if TARGET_OS_IOS
 
 #import <mach/mach_time.h>
+#import <time.h>
 #import <XCTest/XCTest.h>
 @import UniformTypeIdentifiers;
 
@@ -23,6 +24,7 @@
 #import "FBXCElementSnapshotWrapper+Helpers.h"
 #import "XCAXClient_iOS+FBSnapshotReqParams.h"
 #import "XCUIApplication+FBHelpers.h"
+#import "XCUIApplication.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
 #import "XCUIScreen.h"
 
@@ -59,10 +61,10 @@
     return nil;
   }
 
-  NSString *typeStr = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType] ?: @"Other";
+  NSString *typeStr = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType];
   NSMutableDictionary<NSString *, id> *node = [NSMutableDictionary dictionaryWithCapacity:11];
   node[@"type"] = typeStr;
-  node[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqual:@""] ? nil : snapshot.identifier);
+  node[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqualToString:@""] ? nil : snapshot.identifier);
   node[@"name"] = FBValueOrNull(wrapped.wdName);
   node[@"value"] = FBValueOrNull(wrapped.wdValue);
   node[@"label"] = FBValueOrNull(wrapped.wdLabel);
@@ -170,42 +172,37 @@
                                     outPixelSize:(nullable CGSize *)outPixelSize
                                            error:(NSError **)error
 {
+  (void)orientation;
   BOOL wantsJpeg = [format.lowercaseString isEqualToString:@"jpg"] || [format.lowercaseString isEqualToString:@"jpeg"];
-  XCUIScreen *screen = [FBScreen currentScreenWithError:error] ?: XCUIScreen.mainScreen;
+  XCUIScreen *screen = [FBScreen currentScreenWithError:nil] ?: XCUIScreen.mainScreen;
   double clampedQuality = MAX(0.05, MIN(1.0, quality > 0.0 ? quality : (wantsJpeg ? 0.85 : 1.0)));
 
+  UTType *targetUTI = wantsJpeg ? UTTypeJPEG : UTTypePNG;
   NSData *rawData = [FBScreenshot takeInOriginalResolutionWithScreenID:screen.displayID
                                                     compressionQuality:wantsJpeg ? clampedQuality : 1.0
-                                                                   uti:wantsJpeg ? UTTypeJPEG : UTTypePNG
+                                                                   uti:targetUTI
                                                                timeout:8.0
                                                                  error:error];
   if (nil == rawData || 0 == rawData.length) {
     return nil;
   }
 
-  if (!wantsJpeg && 0 == maxSize && 0 == orientation) {
-    if (NULL != outPixelSize) {
-      (void)[FBAITKFastImageProcessor processedImageDataFromData:rawData
-                                                         maxSize:0
-                                                  fixOrientation:YES
-                                             desiredOrientation:0
-                                                         asJPEG:NO
-                                                        quality:1.0
-                                                   outPixelSize:outPixelSize];
-    }
+  if (!wantsJpeg && 0 == maxSize && NULL == outPixelSize) {
     return rawData;
   }
 
-  CGSize pixelSize = CGSizeZero;
+  size_t outW = 0;
+  size_t outH = 0;
   NSData *processed = [FBAITKFastImageProcessor processedImageDataFromData:rawData
+                                                                 targetUTI:targetUTI
                                                                    maxSize:maxSize
+                                                        compressionQuality:(CGFloat)clampedQuality
                                                             fixOrientation:YES
-                                                       desiredOrientation:orientation
-                                                                   asJPEG:wantsJpeg
-                                                                  quality:clampedQuality
-                                                             outPixelSize:&pixelSize];
+                                                                  outWidth:&outW
+                                                                 outHeight:&outH
+                                                        outExifOrientation:NULL];
   if (NULL != outPixelSize) {
-    *outPixelSize = pixelSize;
+    *outPixelSize = CGSizeMake((CGFloat)outW, (CGFloat)outH);
   }
   return processed ?: rawData;
 }

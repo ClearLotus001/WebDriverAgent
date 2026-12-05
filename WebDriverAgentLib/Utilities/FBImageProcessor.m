@@ -22,6 +22,11 @@ const CGFloat FBMaxScalingFactor = 1.0f;
 const CGFloat FBMinCompressionQuality = 0.0f;
 const CGFloat FBMaxCompressionQuality = 1.0f;
 
+#if !TARGET_OS_WATCH
+static CGImageRef _Nullable FBCreateRotatedCGImage(CGImageRef cgImage,
+                                                   NSInteger uiOrientation) CF_RETURNS_RETAINED;
+#endif
+
 @interface FBImageProcessor ()
 
 @property (nonatomic) NSData *nextImage;
@@ -82,8 +87,8 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
         }
         [self.nextImageLock unlock];
 
-        CGFloat recompressionQuality = MAX(0.05,
-                                           MIN(FBMaxCompressionQuality, (double)FBConfiguration.sharedInstance.mjpegServerScreenshotQuality / 100.0));
+        CGFloat recompressionQuality = MAX((CGFloat)0.05,
+                                           MIN(FBMaxCompressionQuality, (CGFloat)((double)FBConfiguration.sharedInstance.mjpegServerScreenshotQuality / 100.0)));
         NSData *thumbnailData = [self.class fixedImageDataWithImageData:nextImageData
                                                           scalingFactor:scalingFactor
                                                                     uti:UTTypeJPEG
@@ -100,8 +105,8 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
 }
 
 #if !TARGET_OS_WATCH
-+ (nullable CGImageRef)createRotatedCGImage:(CGImageRef)cgImage
-                            uiOrientation:(NSInteger)uiOrientation
+static CGImageRef _Nullable FBCreateRotatedCGImage(CGImageRef cgImage,
+                                                   NSInteger uiOrientation)
 {
   size_t srcWidth = CGImageGetWidth(cgImage);
   size_t srcHeight = CGImageGetHeight(cgImage);
@@ -242,7 +247,7 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
     }
 
     if (fixOrientation && nil != orientation && 0 != orientation.integerValue) {
-      CGImageRef rotated = [self createRotatedCGImage:cgImage uiOrientation:orientation.integerValue];
+      CGImageRef rotated = FBCreateRotatedCGImage(cgImage, orientation.integerValue);
       if (NULL != rotated) {
         CGImageRelease(cgImage);
         cgImage = rotated;
@@ -260,7 +265,7 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
       ? @{}
       : @{ (__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @(compressionQuality) };
     CGImageDestinationAddImage(destination, cgImage, (__bridge CFDictionaryRef)encodeProps);
-    BOOL finalized = CGImageDestinationFinalize(destination);
+    BOOL finalized = (BOOL)CGImageDestinationFinalize(destination);
     CFRelease(destination);
     CGImageRelease(cgImage);
     return finalized ? outputData.copy : nil;
