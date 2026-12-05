@@ -83,7 +83,7 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
     // Phase 1: 1-RTT meta/capability negotiation, isolated fast touch, keep-awake, stream config & telemetry
     [[[FBRoute GET:@"/aitk/meta"].withoutSession onQueue:runtime.metaQueue]
      respondWithTarget:self action:@selector(handleGetMeta:)],
-    [[[FBRoute POST:@"/aitk/actions"].withoutSession onQueue:runtime.controlQueue]
+    [[[FBRoute POST:@"/aitk/actions"].withoutSession onQueue:dispatch_get_main_queue()]
      respondWithTarget:self action:@selector(handleFastActions:)],
     [[[FBRoute POST:@"/aitk/keepAwake"].withoutSession onQueue:runtime.metaQueue]
      respondWithTarget:self action:@selector(handleKeepAwake:)],
@@ -99,19 +99,19 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
      respondWithTarget:self action:@selector(handleGetSource:)],
     [[[FBRoute GET:@"/aitk/observe"].withoutSession onQueue:screenshotQueue]
      respondWithTarget:self action:@selector(handleObserve:)],
-    [[[FBRoute POST:@"/aitk/input/setText"].withoutSession onQueue:runtime.controlQueue]
+    [[[FBRoute POST:@"/aitk/input/setText"].withoutSession onQueue:dispatch_get_main_queue()]
      respondWithTarget:self action:@selector(handleSetText:)],
-    [[[FBRoute POST:@"/aitk/alerts/settle"].withoutSession onQueue:runtime.controlQueue]
+    [[[FBRoute POST:@"/aitk/alerts/settle"].withoutSession onQueue:dispatch_get_main_queue()]
      respondWithTarget:self action:@selector(handleSettleAlerts:)],
     [[[FBRoute GET:@"/aitk/device/metrics"].withoutSession onQueue:runtime.metaQueue]
      respondWithTarget:self action:@selector(handleGetDeviceMetrics:)],
-    [[[FBRoute POST:@"/aitk/apps/launch"].withoutSession onQueue:runtime.controlQueue]
+    [[[FBRoute POST:@"/aitk/apps/launch"].withoutSession onQueue:dispatch_get_main_queue()]
      respondWithTarget:self action:@selector(handleLaunchApp:)],
-    [[[FBRoute POST:@"/aitk/apps/activate"].withoutSession onQueue:runtime.controlQueue]
+    [[[FBRoute POST:@"/aitk/apps/activate"].withoutSession onQueue:dispatch_get_main_queue()]
      respondWithTarget:self action:@selector(handleActivateApp:)],
-    [[[FBRoute POST:@"/aitk/apps/terminate"].withoutSession onQueue:runtime.controlQueue]
+    [[[FBRoute POST:@"/aitk/apps/terminate"].withoutSession onQueue:dispatch_get_main_queue()]
      respondWithTarget:self action:@selector(handleTerminateApp:)],
-    [[[FBRoute POST:@"/aitk/apps/state"].withoutSession onQueue:runtime.controlQueue]
+    [[[FBRoute POST:@"/aitk/apps/state"].withoutSession onQueue:dispatch_get_main_queue()]
      respondWithTarget:self action:@selector(handleAppState:)],
   ];
 }

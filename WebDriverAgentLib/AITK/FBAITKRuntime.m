@@ -145,14 +145,24 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
     (void)[FBActiveAppDetectionPoint sharedInstance];
 #endif
     UIScreen *mainScreen = UIScreen.mainScreen;
-    self.screenScale = mainScreen.scale > 0.0 ? mainScreen.scale : 3.0;
-    self.nativeScreenBounds = mainScreen.nativeBounds;
     if ([mainScreen respondsToSelector:@selector(maximumFramesPerSecond)]) {
       NSInteger maxFps = mainScreen.maximumFramesPerSecond;
       self.maximumFramesPerSecond = maxFps > 0 ? maxFps : 60;
     }
-#endif
+    XCUIScreen *xcScreen = [FBScreen currentScreenWithError:nil] ?: XCUIScreen.mainScreen;
+    CGRect xcBounds = xcScreen.bounds;
+    double xcScale = xcScreen.scale;
+    if (CGRectGetWidth(xcBounds) > 0.0 && CGRectGetHeight(xcBounds) > 0.0 && xcScale > 0.0) {
+      self.nativeScreenBounds = xcBounds;
+      self.screenScale = (CGFloat)xcScale;
+    } else {
+      self.screenScale = mainScreen.scale > 0.0 ? mainScreen.scale : 3.0;
+      self.nativeScreenBounds = mainScreen.nativeBounds;
+    }
+    self.mainDisplayID = xcScreen.displayID;
+#else
     self.mainDisplayID = [FBScreen displayID];
+#endif
     self.physicalMemoryBytes = NSProcessInfo.processInfo.physicalMemory;
     self.warmedUp = YES;
   };
@@ -471,14 +481,15 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
   UIInterfaceOrientation ori = [self currentInterfaceOrientationWithApp:resolvedApp];
   BOOL isLandscape = UIInterfaceOrientationIsLandscape(ori);
 
-  CGFloat scale = self.screenScale > 0.0 ? self.screenScale : 3.0;
-  CGFloat natW = CGRectGetWidth(self.nativeScreenBounds);
-  CGFloat natH = CGRectGetHeight(self.nativeScreenBounds);
+  XCUIScreen *screen = [FBScreen currentScreenWithError:nil] ?: XCUIScreen.mainScreen;
+  CGRect xcBounds = screen.bounds;
+  CGFloat natW = CGRectGetWidth(xcBounds);
+  CGFloat natH = CGRectGetHeight(xcBounds);
+  CGFloat scale = screen.scale > 0.0 ? (CGFloat)screen.scale : (self.screenScale > 0.0 ? self.screenScale : 3.0);
   if (natW <= 0.0 || natH <= 0.0) {
-    XCUIScreen *screen = [FBScreen currentScreenWithError:nil] ?: XCUIScreen.mainScreen;
-    natW = CGRectGetWidth(screen.bounds);
-    natH = CGRectGetHeight(screen.bounds);
-    scale = screen.scale > 0.0 ? (CGFloat)screen.scale : scale;
+    natW = CGRectGetWidth(self.nativeScreenBounds);
+    natH = CGRectGetHeight(self.nativeScreenBounds);
+    scale = self.screenScale > 0.0 ? self.screenScale : scale;
   }
 
   CGFloat portraitPxW = MIN(natW, natH);

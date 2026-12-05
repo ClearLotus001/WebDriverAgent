@@ -8,6 +8,7 @@
 #if TARGET_OS_IOS
 
 #import <mach/mach_time.h>
+#import <stdatomic.h>
 #import <time.h>
 
 #import "FBAITKRuntime.h"
@@ -105,24 +106,68 @@ static double FBAITKDoubleValue(id _Nullable raw, double fallback)
                          error:(NSError **)error
 {
   uint64_t startNs = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
-  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
   __block NSError *synthError = nil;
   __block BOOL synthSuccess = YES;
+  __block atomic_bool didFinish = false;
 
-  [[XCUIDevice.sharedDevice eventSynthesizer] synthesizeEvent:record completion:^(_Bool success, NSError *invokeError) {
-    synthSuccess = (BOOL)success;
-    synthError = invokeError;
-    dispatch_semaphore_signal(sem);
-  }];
-
-  int64_t timeoutNs = (int64_t)(MAX(1.0, timeoutSeconds) * (double)NSEC_PER_SEC);
-  if (0 != dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, timeoutNs))) {
-    if (error) {
-      *error = [NSError errorWithDomain:FBAITKTouchDomain
-                                   code:1
-                               userInfo:@{NSLocalizedDescriptionKey: @"Synthesize event timed out"}];
+  if ([NSThread isMainThread]) {
+    @try {
+      [[XCUIDevice.sharedDevice eventSynthesizer] synthesizeEvent:record completion:^(_Bool success, NSError *invokeError) {
+        synthSuccess = (BOOL)success;
+        synthError = invokeError;
+        atomic_store_explicit(&didFinish, true, memory_order_release);
+        CFRunLoopRef mainLoop = CFRunLoopGetMain();
+        CFRunLoopStop(mainLoop);
+        CFRunLoopWakeUp(mainLoop);
+      }];
+    } @catch (NSException *ex) {
+      synthSuccess = NO;
+      synthError = [NSError errorWithDomain:FBAITKTouchDomain
+                                       code:3
+                                   userInfo:@{NSLocalizedDescriptionKey: (ex.reason ?: @"Synthesize event raised exception")}];
+      atomic_store_explicit(&didFinish, true, memory_order_release);
     }
-    return NO;
+
+    uint64_t timeoutNs = (uint64_t)(MAX(1.0, timeoutSeconds) * (double)NSEC_PER_SEC);
+    uint64_t deadlineNs = startNs + timeoutNs;
+    while (!atomic_load_explicit(&didFinish, memory_order_acquire)) {
+      if (clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) >= deadlineNs) {
+        if (error) {
+          *error = [NSError errorWithDomain:FBAITKTouchDomain
+                                       code:1
+                                   userInfo:@{NSLocalizedDescriptionKey: @"Synthesize event timed out"}];
+        }
+        return NO;
+      }
+      CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+    }
+  } else {
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      @try {
+        [[XCUIDevice.sharedDevice eventSynthesizer] synthesizeEvent:record completion:^(_Bool success, NSError *invokeError) {
+          synthSuccess = (BOOL)success;
+          synthError = invokeError;
+          dispatch_semaphore_signal(sem);
+        }];
+      } @catch (NSException *ex) {
+        synthSuccess = NO;
+        synthError = [NSError errorWithDomain:FBAITKTouchDomain
+                                         code:3
+                                     userInfo:@{NSLocalizedDescriptionKey: (ex.reason ?: @"Synthesize event raised exception")}];
+        dispatch_semaphore_signal(sem);
+      }
+    });
+
+    int64_t timeoutNs = (int64_t)(MAX(1.0, timeoutSeconds) * (double)NSEC_PER_SEC);
+    if (0 != dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, timeoutNs))) {
+      if (error) {
+        *error = [NSError errorWithDomain:FBAITKTouchDomain
+                                     code:1
+                                 userInfo:@{NSLocalizedDescriptionKey: @"Synthesize event timed out"}];
+      }
+      return NO;
+    }
   }
 
   uint64_t elapsedNs = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) - startNs;
@@ -313,21 +358,42 @@ static double FBAITKDoubleValue(id _Nullable raw, double fallback)
     [path liftUpAtOffset:preHoldSec + moveSec + postHoldSec];
     [record addPointerEventPath:path];
     ok = [self synthesizeRecordDirect:record timeout:preHoldSec + moveSec + postHoldSec + 5.0 error:error];
-  } else if ([op isEqualToString:@"pressButton"]) {
-    NSString *name = [payload[@"name"] isKindOfClass:NSString.class] ? (NSString *)payload[@"name"] : @"home";
-    ok = [XCUIDevice.sharedDevice fb_pressButton:name forDuration:nil error:error];
-  } else if ([op isEqualToString:@"typeText"]) {
-    NSString *text = [payload[@"text"] isKindOfClass:NSString.class] ? (NSString *)payload[@"text"] : @"";
-    NSUInteger freq = [payload[@"frequency"] isKindOfClass:NSNumber.class]
-      ? [payload[@"frequency"] unsignedIntegerValue]
-      : FBConfiguration.sharedInstance.maxTypingFrequency;
-    ok = FBTypeText(text, freq, error);
-  } else if ([op isEqualToString:@"homescreen"]) {
-    ok = [XCUIDevice.sharedDevice fb_goToHomescreenWithError:error];
-  } else if ([op isEqualToString:@"lock"]) {
-    ok = [XCUIDevice.sharedDevice fb_lockScreen:error];
-  } else if ([op isEqualToString:@"unlock"]) {
-    ok = [XCUIDevice.sharedDevice fb_unlockScreen:error];
+  } else if ([op isEqualToString:@"pressButton"]
+             || [op isEqualToString:@"typeText"]
+             || [op isEqualToString:@"homescreen"]
+             || [op isEqualToString:@"lock"]
+             || [op isEqualToString:@"unlock"]) {
+    __block BOOL mainOk = NO;
+    __block NSError *mainErr = nil;
+    BOOL dispatched = FBAITKRunOnMainThreadSync(10.0, ^{
+      NSError *innerErr = nil;
+      if ([op isEqualToString:@"pressButton"]) {
+        NSString *name = [payload[@"name"] isKindOfClass:NSString.class] ? (NSString *)payload[@"name"] : @"home";
+        mainOk = [XCUIDevice.sharedDevice fb_pressButton:name forDuration:nil error:&innerErr];
+      } else if ([op isEqualToString:@"typeText"]) {
+        NSString *text = [payload[@"text"] isKindOfClass:NSString.class] ? (NSString *)payload[@"text"] : @"";
+        NSUInteger freq = [payload[@"frequency"] isKindOfClass:NSNumber.class]
+          ? [payload[@"frequency"] unsignedIntegerValue]
+          : FBConfiguration.sharedInstance.maxTypingFrequency;
+        mainOk = FBTypeText(text, freq, &innerErr);
+      } else if ([op isEqualToString:@"homescreen"]) {
+        mainOk = [XCUIDevice.sharedDevice fb_goToHomescreenWithError:&innerErr];
+      } else if ([op isEqualToString:@"lock"]) {
+        mainOk = [XCUIDevice.sharedDevice fb_lockScreen:&innerErr];
+      } else if ([op isEqualToString:@"unlock"]) {
+        mainOk = [XCUIDevice.sharedDevice fb_unlockScreen:&innerErr];
+      }
+      mainErr = innerErr;
+    });
+    if (!dispatched && nil == mainErr) {
+      mainErr = [NSError errorWithDomain:FBAITKTouchDomain
+                                    code:1
+                                userInfo:@{NSLocalizedDescriptionKey: @"Main thread action timed out"}];
+    }
+    if (error && nil != mainErr) {
+      *error = mainErr;
+    }
+    ok = mainOk;
   } else {
     if (error) {
       *error = [[[FBErrorBuilder builder] withDescriptionFormat:@"Unsupported fast action op '%@'", op] build];
