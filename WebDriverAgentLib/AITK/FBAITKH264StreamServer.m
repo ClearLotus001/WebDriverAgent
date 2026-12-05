@@ -23,7 +23,7 @@
 
 static const uint8_t FBAITKH264FlagConfig = 0x01;
 static const uint8_t FBAITKH264FlagKeyframe = 0x02;
-static const NSUInteger FBAITKH264MaxPendingFramesPerClient = 3;
+static const NSUInteger FBAITKH264MaxPendingFramesPerClient = 2;
 static const NSTimeInterval FBAITKH264FrameTimeout = 1.0;
 
 @interface FBAITKH264ClientState : NSObject
@@ -51,6 +51,7 @@ static const NSTimeInterval FBAITKH264FrameTimeout = 1.0;
 @property (nonatomic, readonly) NSMapTable<id, FBAITKH264ClientState *> *clientStates;
 
 @property (atomic, assign) BOOL isStreaming;
+@property (atomic, assign) BOOL isEncodingFrame;
 @property (nonatomic, assign) BOOL isCaptureScheduled;
 @property (nonatomic, assign) NSUInteger targetMaxSize;
 @property (nonatomic, assign) NSUInteger targetFps;
@@ -149,9 +150,10 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
   self = [super init];
   if (self) {
     _isStreaming = YES;
+    _isEncodingFrame = NO;
     _isCaptureScheduled = NO;
-    _targetMaxSize = 1440;
-    _targetFps = 40;
+    _targetMaxSize = 1080;
+    _targetFps = 30;
     _targetBitrate = 4 * 1000 * 1000;
     _startMonotonicNs = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
     _currentOrientation = 1;
@@ -325,12 +327,17 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
   uint64_t intervalNs = (uint64_t)(1.0 / (double)effectiveFps * (double)NSEC_PER_SEC);
   uint64_t startedNs = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
 
+  if (self.isEncodingFrame) {
+    [self scheduleNextCaptureWithIntervalNs:MIN(intervalNs, (uint64_t)(12ULL * NSEC_PER_MSEC)) startedNs:startedNs];
+    return;
+  }
+
   NSError *error = nil;
   XCUIScreen *screen = [FBScreen currentScreenWithError:&error];
   NSData *jpegData = nil == screen
     ? nil
     : [FBScreenshot takeInOriginalResolutionWithScreenID:screen.displayID
-                                      compressionQuality:0.85
+                                      compressionQuality:0.65
                                                      uti:UTTypeJPEG
                                                  timeout:FBAITKH264FrameTimeout
                                                    error:&error];
@@ -359,51 +366,59 @@ static void FBAITKH264CompressionCallback(void * _Nullable outputCallbackRefCon,
 
   NSUInteger effectiveMaxPx = [runtime effectiveMaxPixelSizeForRequested:self.targetMaxSize];
   uint64_t ptsUs = (nowNs - self.startMonotonicNs) / 1000ULL;
+  self.isEncodingFrame = YES;
   __weak typeof(self) weakSelf = self;
   dispatch_async(self.encodeQueue, ^{
     __strong typeof(weakSelf) strongSelf = weakSelf;
-    if (nil == strongSelf || !strongSelf.isStreaming) {
+    if (nil == strongSelf) {
       return;
     }
-    NSInteger exifOri = 1;
-    CVPixelBufferRef pixelBuffer = [FBAITKFastImageProcessor createBGRA32PixelBufferFromImageData:jpegData
-                                                                                           maxSize:effectiveMaxPx
-                                                                                    fixOrientation:YES
-                                                                                   pixelBufferPool:&strongSelf->_pixelBufferPool
-                                                                                          outPoolW:&strongSelf->_poolWidth
-                                                                                          outPoolH:&strongSelf->_poolHeight
-                                                                                outExifOrientation:&exifOri];
-    if (NULL == pixelBuffer) {
-      return;
-    }
-    strongSelf.currentOrientation = FBAITKExifToUIOrientation(exifOri);
-    size_t w = CVPixelBufferGetWidth(pixelBuffer);
-    size_t h = CVPixelBufferGetHeight(pixelBuffer);
-    if (![strongSelf ensureCompressionSessionForWidth:w height:h]) {
-      CVPixelBufferRelease(pixelBuffer);
-      return;
-    }
+    @try {
+      if (!strongSelf.isStreaming) {
+        return;
+      }
+      NSInteger exifOri = 1;
+      CVPixelBufferRef pixelBuffer = [FBAITKFastImageProcessor createBGRA32PixelBufferFromImageData:jpegData
+                                                                                             maxSize:effectiveMaxPx
+                                                                                      fixOrientation:YES
+                                                                                     pixelBufferPool:&strongSelf->_pixelBufferPool
+                                                                                            outPoolW:&strongSelf->_poolWidth
+                                                                                            outPoolH:&strongSelf->_poolHeight
+                                                                                  outExifOrientation:&exifOri];
+      if (NULL == pixelBuffer) {
+        return;
+      }
+      strongSelf.currentOrientation = FBAITKExifToUIOrientation(exifOri);
+      size_t w = CVPixelBufferGetWidth(pixelBuffer);
+      size_t h = CVPixelBufferGetHeight(pixelBuffer);
+      if (![strongSelf ensureCompressionSessionForWidth:w height:h]) {
+        CVPixelBufferRelease(pixelBuffer);
+        return;
+      }
 
-    NSDictionary *frameProps = nil;
-    if (strongSelf.forceNextKeyframe) {
-      strongSelf.forceNextKeyframe = NO;
-      frameProps = @{ (__bridge NSString *)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES };
-    }
-    CMTime pts = CMTimeMake((int64_t)ptsUs, 1000000);
-    CMTime duration = CMTimeMake(1, (int32_t)MAX((NSUInteger)1, effectiveFps));
-    OSStatus encodeStatus = VTCompressionSessionEncodeFrame(
-      strongSelf->_compressionSession,
-      pixelBuffer,
-      pts,
-      duration,
-      (__bridge CFDictionaryRef)frameProps,
-      (void *)(uintptr_t)ptsUs,
-      NULL);
-    CVPixelBufferRelease(pixelBuffer);
-    if (noErr == encodeStatus) {
-      strongSelf.lastEncodedAtNs = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
-    } else {
-      [FBLogger logFmt:@"AITK H264 encode error: %d", (int)encodeStatus];
+      NSDictionary *frameProps = nil;
+      if (strongSelf.forceNextKeyframe) {
+        strongSelf.forceNextKeyframe = NO;
+        frameProps = @{ (__bridge NSString *)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES };
+      }
+      CMTime pts = CMTimeMake((int64_t)ptsUs, 1000000);
+      CMTime duration = CMTimeMake(1, (int32_t)MAX((NSUInteger)1, effectiveFps));
+      OSStatus encodeStatus = VTCompressionSessionEncodeFrame(
+        strongSelf->_compressionSession,
+        pixelBuffer,
+        pts,
+        duration,
+        (__bridge CFDictionaryRef)frameProps,
+        (void *)(uintptr_t)ptsUs,
+        NULL);
+      CVPixelBufferRelease(pixelBuffer);
+      if (noErr == encodeStatus) {
+        strongSelf.lastEncodedAtNs = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+      } else {
+        [FBLogger logFmt:@"AITK H264 encode error: %d", (int)encodeStatus];
+      }
+    } @finally {
+      strongSelf.isEncodingFrame = NO;
     }
   });
 

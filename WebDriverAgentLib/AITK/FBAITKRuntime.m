@@ -8,6 +8,7 @@
 #import <mach/mach.h>
 #import <mach/mach_time.h>
 
+#import "FBActiveAppDetectionPoint.h"
 #import "FBConfiguration.h"
 #import "FBErrorBuilder.h"
 #import "FBLogger.h"
@@ -21,7 +22,7 @@
 #import "XCUIScreen.h"
 
 static const NSUInteger FBAITKLatencyWindowSize = 128;
-static const uint64_t FBAITKDefaultJetsamSoftMB = 60;
+static const uint64_t FBAITKDefaultJetsamSoftMB = 160;
 
 @interface FBAITKCancellationToken : NSObject
 @property (nonatomic, assign) BOOL cancelled;
@@ -141,6 +142,7 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
     self.isPad = (device.userInterfaceIdiom == UIUserInterfaceIdiomPad);
 #if TARGET_OS_IOS
     device.batteryMonitoringEnabled = YES;
+    (void)[FBActiveAppDetectionPoint sharedInstance];
 #endif
     UIScreen *mainScreen = UIScreen.mainScreen;
     self.screenScale = mainScreen.scale > 0.0 ? mainScreen.scale : 3.0;
@@ -173,7 +175,7 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
   NSString *envLimit = NSProcessInfo.processInfo.environment[@"AITK_JETSAM_SOFT_MB"];
   if (envLimit.length > 0) {
     long long parsed = [envLimit longLongValue];
-    if (parsed >= 24 && parsed <= 512) {
+    if (parsed >= 24 && parsed <= 1024) {
       return (uint64_t)parsed * 1024ULL * 1024ULL;
     }
   }
@@ -189,7 +191,7 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
 {
   uint64_t footprint = [self currentPhysFootprintBytes];
   uint64_t softLimit = [self jetsamSoftLimitBytes];
-  if (footprint > softLimit + (softLimit / 4ULL)) {
+  if (footprint > softLimit + (softLimit / 3ULL)) {
     return MIN(requestedMaxSize, (NSUInteger)720);
   }
   if (footprint > softLimit) {
@@ -202,11 +204,11 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
 {
   uint64_t footprint = [self currentPhysFootprintBytes];
   uint64_t softLimit = [self jetsamSoftLimitBytes];
-  if (footprint > softLimit + (softLimit / 4ULL)) {
-    return MIN(requestedFps, (NSUInteger)12);
+  if (footprint > softLimit + (softLimit / 3ULL)) {
+    return MIN(requestedFps, (NSUInteger)15);
   }
   if (footprint > softLimit) {
-    return MIN(requestedFps, (NSUInteger)20);
+    return MIN(requestedFps, (NSUInteger)24);
   }
   return requestedFps;
 }
@@ -316,16 +318,22 @@ BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, dispatch_block_t b
                               quality:(nullable NSNumber *)quality
                         forceKeyframe:(BOOL)forceKeyframe
 {
+  FBConfiguration.sharedInstance.mjpegShouldFixOrientation = YES;
   if (nil != fps && fps.integerValue > 0) {
     FBConfiguration.sharedInstance.mjpegServerFramerate = (NSUInteger)MIN((NSInteger)60, MAX((NSInteger)1, fps.integerValue));
   }
   if (nil != quality && quality.integerValue > 0) {
     FBConfiguration.sharedInstance.mjpegServerScreenshotQuality = (NSUInteger)MIN((NSInteger)100, MAX((NSInteger)5, quality.integerValue));
+  } else if (FBConfiguration.sharedInstance.mjpegServerScreenshotQuality <= 25) {
+    FBConfiguration.sharedInstance.mjpegServerScreenshotQuality = 55;
   }
   if (nil != maxSize && maxSize.doubleValue > 0.0 && self.nativeScreenBounds.size.height > 0.0) {
     CGFloat maxPx = MAX(self.nativeScreenBounds.size.width, self.nativeScreenBounds.size.height);
     if (maxPx > 0.0) {
       double pct = MAX(15.0, MIN(100.0, (maxSize.doubleValue / (double)maxPx) * 100.0));
+      if (pct >= 95.0) {
+        pct = 100.0;
+      }
       FBConfiguration.sharedInstance.mjpegScalingFactor = pct;
     }
   }
@@ -449,12 +457,18 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
 
 - (NSDictionary<NSString *, id> *)buildMetaDictionaryIncludingActiveApp:(BOOL)includeActiveApp
 {
+  return [self buildMetaDictionaryWithActiveApp:nil includeActiveApp:includeActiveApp];
+}
+
+- (NSDictionary<NSString *, id> *)buildMetaDictionaryWithActiveApp:(nullable XCUIApplication *)activeApp
+                                                  includeActiveApp:(BOOL)includeActiveApp
+{
   if (!self.warmedUp) {
     [self warmUpOnMainThread];
   }
 
-  XCUIApplication *activeApp = includeActiveApp ? XCUIApplication.fb_activeApplication : nil;
-  UIInterfaceOrientation ori = [self currentInterfaceOrientationWithApp:activeApp];
+  XCUIApplication *resolvedApp = activeApp ?: (includeActiveApp ? XCUIApplication.fb_activeApplication : nil);
+  UIInterfaceOrientation ori = [self currentInterfaceOrientationWithApp:resolvedApp];
   BOOL isLandscape = UIInterfaceOrientationIsLandscape(ori);
 
   CGFloat scale = self.screenScale > 0.0 ? self.screenScale : 3.0;
@@ -502,13 +516,12 @@ static UIInterfaceOrientation FBAITKMapDeviceToInterfaceOrientation(UIDeviceOrie
     },
   }];
 
-  if (nil != activeApp) {
-    NSString *appIdentifier = activeApp.identifier;
-    NSString *appBundleId = activeApp.bundleID ?: @"unknown";
+  if (nil != resolvedApp) {
+    NSString *appBundleId = resolvedApp.bundleID ?: @"unknown";
     result[@"activeApp"] = @{
       @"bundleId": appBundleId,
-      @"pid": @(activeApp.processID),
-      @"name": appIdentifier.length > 0 ? appIdentifier : appBundleId,
+      @"pid": @(resolvedApp.processID),
+      @"name": appBundleId,
     };
   }
   return result.copy;

@@ -223,8 +223,9 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
 
   NSError *error = nil;
   BOOL truncated = NO;
-  NSDictionary<NSString *, id> *meta = [[FBAITKRuntime sharedRuntime] buildMetaDictionaryIncludingActiveApp:YES];
-  NSDictionary<NSString *, id> *tree = [FBAITKFastHierarchy captureHierarchyForApplication:nil
+  XCUIApplication *activeApp = XCUIApplication.fb_activeApplication;
+  NSDictionary<NSString *, id> *meta = [[FBAITKRuntime sharedRuntime] buildMetaDictionaryWithActiveApp:activeApp includeActiveApp:YES];
+  NSDictionary<NSString *, id> *tree = [FBAITKFastHierarchy captureHierarchyForApplication:activeApp
                                                                                 maxDepth:maxDepth
                                                                              maxChildren:maxChildren
                                                                              visibleOnly:visibleOnly
@@ -275,8 +276,9 @@ static double FBAITKQualityParam(NSDictionary *params, NSString *key, double fal
   __block NSError *shotError = nil;
 
   dispatch_group_async(group, runtime.axQueue, ^{
-    meta = [runtime buildMetaDictionaryIncludingActiveApp:YES];
-    tree = [FBAITKFastHierarchy captureHierarchyForApplication:nil
+    XCUIApplication *activeApp = XCUIApplication.fb_activeApplication;
+    meta = [runtime buildMetaDictionaryWithActiveApp:activeApp includeActiveApp:YES];
+    tree = [FBAITKFastHierarchy captureHierarchyForApplication:activeApp
                                                       maxDepth:maxDepth
                                                    maxChildren:maxChildren
                                                    visibleOnly:visibleOnly

@@ -77,6 +77,8 @@ FOUNDATION_EXPORT BOOL FBAITKRunOnMainThreadSync(NSTimeInterval timeoutSeconds, 
 - (BOOL)setKeepAwakeEnabled:(BOOL)enabled error:(NSError **)error;
 - (NSDictionary<NSString *, id> *)collectDeviceMetricsDictionary;
 - (NSDictionary<NSString *, id> *)buildMetaDictionaryIncludingActiveApp:(BOOL)includeActiveApp;
+- (NSDictionary<NSString *, id> *)buildMetaDictionaryWithActiveApp:(nullable XCUIApplication *)activeApp
+                                                  includeActiveApp:(BOOL)includeActiveApp;
 - (NSArray<NSString *> *)capabilitiesList;
 #endif
 

@@ -8,11 +8,13 @@
 #if TARGET_OS_IOS
 
 #import <mach/mach_time.h>
+#import <math.h>
 #import <time.h>
 #import <XCTest/XCTest.h>
 @import UniformTypeIdentifiers;
 
 #import "FBAITKFastImageProcessor.h"
+#import "FBAITKRuntime.h"
 #import "FBElementTypeTransformer.h"
 #import "FBErrorBuilder.h"
 #import "FBMacros.h"
@@ -23,8 +25,10 @@
 #import "FBXCElementSnapshotWrapper.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
 #import "XCAXClient_iOS+FBSnapshotReqParams.h"
+#import "XCTestPrivateSymbols.h"
 #import "XCUIApplication+FBHelpers.h"
 #import "XCUIApplication.h"
+#import "XCUIElement+FBUtilities.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
 #import "XCUIScreen.h"
 
@@ -36,8 +40,13 @@
                                                  maxChildren:(NSUInteger)maxChildren
                                                  visibleOnly:(BOOL)visibleOnly
                                                   deadlineNs:(uint64_t)deadlineNs
+                                                screenBounds:(CGRect)screenBounds
+                                                  outVisible:(nullable BOOL *)outVisible
                                                    truncated:(BOOL *)truncated
 {
+  if (NULL != outVisible) {
+    *outVisible = NO;
+  }
   if (depth > maxDepth) {
     if (truncated) {
       *truncated = YES;
@@ -56,27 +65,40 @@
     return nil;
   }
 
-  BOOL isVisible = [wrapped isWDVisible];
-  if (visibleOnly && depth > 0 && !isVisible) {
-    return nil;
+  CGRect rawFrame = wrapped.wdFrame;
+  CGFloat rx = isfinite(rawFrame.origin.x) ? rawFrame.origin.x : 0.0;
+  CGFloat ry = isfinite(rawFrame.origin.y) ? rawFrame.origin.y : 0.0;
+  CGFloat rw = (isfinite(rawFrame.size.width) && rawFrame.size.width >= 0.0) ? rawFrame.size.width : 0.0;
+  CGFloat rh = (isfinite(rawFrame.size.height) && rawFrame.size.height >= 0.0) ? rawFrame.size.height : 0.0;
+
+  NSDictionary *additionalAttrs = snapshot.additionalAttributes;
+  NSNumber *visObj = (nil != additionalAttrs && nil != FB_XCAXAIsVisibleAttribute)
+    ? additionalAttrs[FB_XCAXAIsVisibleAttribute]
+    : nil;
+  BOOL isVisible = NO;
+  if (nil != visObj) {
+    isVisible = visObj.boolValue;
+  } else if (0 == depth) {
+    isVisible = YES;
+  } else if (rw > 0.0 && rh > 0.0) {
+    CGRect nodeRect = CGRectMake(rx, ry, rw, rh);
+    isVisible = !CGRectIsEmpty(screenBounds) ? CGRectIntersectsRect(nodeRect, screenBounds) : YES;
   }
 
-  NSString *typeStr = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType];
-  NSMutableDictionary<NSString *, id> *node = [NSMutableDictionary dictionaryWithCapacity:11];
-  node[@"type"] = typeStr;
-  node[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqualToString:@""] ? nil : snapshot.identifier);
-  node[@"name"] = FBValueOrNull(wrapped.wdName);
-  node[@"value"] = FBValueOrNull(wrapped.wdValue);
-  node[@"label"] = FBValueOrNull(wrapped.wdLabel);
-  node[@"rect"] = wrapped.wdRect ?: @{ @"x": @0, @"y": @0, @"width": @0, @"height": @0 };
-  node[@"isEnabled"] = @([wrapped isWDEnabled]);
-  node[@"isVisible"] = @(isVisible);
-  node[@"visible"] = @(isVisible);
-  node[@"isAccessible"] = @([wrapped isWDAccessible]);
+  NSString *wdName = wrapped.wdName;
+  NSString *wdLabel = wrapped.wdLabel;
+  NSNumber *accObj = (nil != additionalAttrs && nil != FB_XCAXAIsElementAttribute)
+    ? additionalAttrs[FB_XCAXAIsElementAttribute]
+    : nil;
+  BOOL isAccessible = nil != accObj
+    ? accObj.boolValue
+    : (0ULL != snapshot.traits || (nil != wdLabel && wdLabel.length > 0) || (nil != wdName && wdName.length > 0));
 
+  NSMutableArray<NSDictionary<NSString *, id> *> *childrenOut = nil;
+  BOOL anyChildVisible = NO;
   NSArray *rawChildren = snapshot.children;
   if (nil != rawChildren && rawChildren.count > 0 && depth < maxDepth) {
-    NSMutableArray<NSDictionary<NSString *, id> *> *childrenOut = [NSMutableArray arrayWithCapacity:MIN(rawChildren.count, maxChildren)];
+    childrenOut = [NSMutableArray arrayWithCapacity:MIN(rawChildren.count, maxChildren)];
     NSUInteger emitted = 0;
     for (id<FBXCElementSnapshot> childSnapshot in rawChildren) {
       if (emitted >= maxChildren) {
@@ -86,25 +108,62 @@
         break;
       }
       @autoreleasepool {
+        BOOL childVisible = NO;
         NSDictionary<NSString *, id> *childDict = [self serializeSnapshot:childSnapshot
                                                                     depth:(depth + 1)
                                                                  maxDepth:maxDepth
                                                               maxChildren:maxChildren
                                                               visibleOnly:visibleOnly
                                                                deadlineNs:deadlineNs
+                                                             screenBounds:screenBounds
+                                                               outVisible:&childVisible
                                                                 truncated:truncated];
         if (nil != childDict) {
           [childrenOut addObject:childDict];
           emitted++;
+          if (childVisible) {
+            anyChildVisible = YES;
+          }
         }
       }
       if (NULL != truncated && *truncated && deadlineNs > 0 && clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) >= deadlineNs) {
         break;
       }
     }
-    if (childrenOut.count > 0) {
-      node[@"children"] = childrenOut;
+  }
+
+  if (anyChildVisible) {
+    isVisible = YES;
+  }
+  if (visibleOnly && depth > 0 && !isVisible && (nil == childrenOut || 0 == childrenOut.count)) {
+    if (NULL != outVisible) {
+      *outVisible = NO;
     }
+    return nil;
+  }
+  if (NULL != outVisible) {
+    *outVisible = isVisible;
+  }
+
+  NSString *typeStr = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType];
+  NSMutableDictionary<NSString *, id> *node = [NSMutableDictionary dictionaryWithCapacity:11];
+  node[@"type"] = typeStr;
+  node[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqualToString:@""] ? nil : snapshot.identifier);
+  node[@"name"] = FBValueOrNull(wdName);
+  node[@"value"] = FBValueOrNull(wrapped.wdValue);
+  node[@"label"] = FBValueOrNull(wdLabel);
+  node[@"rect"] = @{
+    @"x": @(rx),
+    @"y": @(ry),
+    @"width": @(rw),
+    @"height": @(rh),
+  };
+  node[@"isEnabled"] = @([wrapped isWDEnabled]);
+  node[@"isVisible"] = @(isVisible);
+  node[@"visible"] = @(isVisible);
+  node[@"isAccessible"] = @(isAccessible);
+  if (nil != childrenOut && childrenOut.count > 0) {
+    node[@"children"] = childrenOut;
   }
   return node;
 }
@@ -132,23 +191,63 @@
     : 0;
 
   id axElem = [targetApp valueForKey:@"accessibilityElement"];
-  if (nil == axElem) {
-    if (error) {
-      *error = [[[FBErrorBuilder builder] withDescription:@"Target application has no accessibilityElement"] build];
-    }
-    return nil;
-  }
-
   NSDictionary<NSString *, id> *reqParams = @{
     FBSnapshotMaxDepthKey: @(boundedDepth),
     FBSnapshotMaxChildrenKey: @(boundedChildren),
   };
-  id<FBXCElementSnapshot> rootSnapshot = [[FBXCAXClientProxy sharedClient] snapshotForElement:axElem
-                                                                                   attributes:nil
-                                                                                   parameters:reqParams
-                                                                                        error:error];
+  NSError *snapshotError = nil;
+  id<FBXCElementSnapshot> rootSnapshot = nil;
+  if (nil != axElem) {
+    rootSnapshot = [[FBXCAXClientProxy sharedClient] snapshotForElement:axElem
+                                                             attributes:FBStandardAttributeNames()
+                                                             parameters:reqParams
+                                                                  error:&snapshotError];
+  }
+  if (nil == rootSnapshot || (0 == rootSnapshot.children.count && XCUIElementTypeAny == rootSnapshot.elementType)) {
+    @try {
+      id<FBXCElementSnapshot> fallbackSnapshot = [targetApp fb_standardSnapshot];
+      if (nil != fallbackSnapshot) {
+        rootSnapshot = fallbackSnapshot;
+        snapshotError = nil;
+      }
+    } @catch (NSException *ex) {
+      if (nil == snapshotError) {
+        snapshotError = [[[FBErrorBuilder builder] withDescription:(ex.reason ?: @"Fallback standard snapshot failed")] build];
+      }
+    }
+  }
   if (nil == rootSnapshot) {
+    if (error) {
+      *error = snapshotError ?: [[[FBErrorBuilder builder] withDescription:@"Failed to capture accessibility snapshot"] build];
+    }
     return nil;
+  }
+
+  CGRect screenBounds = CGRectZero;
+  CGRect rootFrame = rootSnapshot.frame;
+  if (isfinite(rootFrame.origin.x)
+      && isfinite(rootFrame.origin.y)
+      && isfinite(rootFrame.size.width)
+      && isfinite(rootFrame.size.height)
+      && rootFrame.size.width > 0.0
+      && rootFrame.size.height > 0.0) {
+    screenBounds = rootFrame;
+  } else {
+    FBAITKRuntime *runtime = [FBAITKRuntime sharedRuntime];
+    CGFloat scale = runtime.screenScale > 0.0 ? runtime.screenScale : 3.0;
+    CGRect natBounds = runtime.nativeScreenBounds;
+    CGFloat ptW = CGRectGetWidth(natBounds) / scale;
+    CGFloat ptH = CGRectGetHeight(natBounds) / scale;
+    if (ptW > 0.0 && ptH > 0.0) {
+      UIInterfaceOrientation ori = [runtime currentInterfaceOrientationWithApp:targetApp];
+      BOOL isLandscape = UIInterfaceOrientationIsLandscape(ori);
+      CGFloat portraitW = MIN(ptW, ptH);
+      CGFloat portraitH = MAX(ptW, ptH);
+      screenBounds = CGRectMake(0.0,
+                                0.0,
+                                isLandscape ? portraitH : portraitW,
+                                isLandscape ? portraitW : portraitH);
+    }
   }
 
   BOOL truncated = NO;
@@ -158,6 +257,8 @@
                                                    maxChildren:boundedChildren
                                                    visibleOnly:visibleOnly
                                                     deadlineNs:deadlineNs
+                                                  screenBounds:screenBounds
+                                                    outVisible:NULL
                                                      truncated:&truncated];
   if (NULL != outTruncated) {
     *outTruncated = truncated;
