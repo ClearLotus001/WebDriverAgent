@@ -4,7 +4,7 @@
  */
 
 #import <Foundation/Foundation.h>
-#import <WebDriverAgentLib/FBTCPSocket.h>
+#import "FBTCPSocket.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

@@ -3089,8 +3089,9 @@
 				A17CB006380FEC0231FC4CA3 /* FBAITKTouchServer.h */,
 				A17C485966860344F7ACE3B8 /* FBAITKTouchServer.m */,
 			);
-			path = AITK;
-			sourceTree = "<group>";
+			path = WebDriverAgentLib/AITK;
+			name = AITK;
+			sourceTree = SOURCE_ROOT;
 		};
 /* End PBXGroup section */
 
